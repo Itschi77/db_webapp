@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminConnectionProfile;
 use App\Models\Kunde;
 use App\Services\InvoiceBatchTestRunService;
 use App\Services\InvoiceConsistencyCheckService;
@@ -85,9 +86,13 @@ class FakturierungController extends Controller
                 'a.strBeschreibung', 'a.boolEmailRechnung', 'a.strAbrechnungshinweis',
                 'a.boolVoraus', 'a.boolDomainrechnung', 'a.boolEingefroren',
                 'ra.strEmail as rechnungEmail', 'lr.letztesRechnungsdatum',
-            ])
-            ->where('a.boolRechnungstool', 1)
-            ->where(function ($builder) {
+            ]);
+
+        if ($auftragsnr <= 0) {
+            $query->where('a.boolRechnungstool', 1);
+        }
+
+        $query->where(function ($builder) {
                 $builder->whereNull('a.boolSponsoring')->orWhere('a.boolSponsoring', 0);
             })
             ->whereDate('a.datFakturierAb', '<=', $bis->toDateString())
@@ -595,6 +600,12 @@ class FakturierungController extends Controller
             : null;
 
         $returnParams = session()->get('invoice_classic_return.'.$rechnung, ['ansicht' => 'classic']);
+        $mailProfile = AdminConnectionProfile::query()
+            ->where('key', 'smtp.primary')
+            ->where('type', 'smtp')
+            ->first();
+        $mailFrom = trim((string) ($mailProfile?->options['from_address'] ?? $mailProfile?->username ?? ''));
+        $mailFromName = trim((string) ($mailProfile?->options['from_name'] ?? ''));
 
         return view('classic.fakturierung.mail-prompt', [
             'invoice' => $invoice,
@@ -602,6 +613,9 @@ class FakturierungController extends Controller
             'address' => $address,
             'externalDelivery' => (bool) config('invoicing.mail.external_delivery_enabled', false),
             'forcedRecipient' => trim((string) config('invoicing.mail.force_recipient', '')),
+            'mailFrom' => $mailFrom,
+            'mailFromName' => $mailFromName,
+            'invoiceFileUrl' => route('rechnungen.file', $invoice->intID),
             'returnUrl' => route('fakturierung.index', $returnParams),
         ]);
     }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\AdminConnectionProfile;
+use App\Models\AdminInvoiceMailLog;
 use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -175,9 +176,14 @@ class InvoiceMailService
             }
         });
 
+        $fromAddress = (string) ($profile->options['from_address'] ?? $profile->username);
+        $fromName = (string) ($profile->options['from_name'] ?? 'DB-Webapp');
+
         Log::notice('Invoice mail sent', [
             'invoice_number' => $invoiceNumber,
             'order_number' => (int) $invoice->intAufNr,
+            'from_address' => $fromAddress,
+            'from_name' => $fromName,
             'recipient' => $recipient,
             'intended_recipient' => $intendedRecipient,
             'external_delivery_enabled' => $externalEnabled,
@@ -186,6 +192,28 @@ class InvoiceMailService
             'xml' => $xml !== null ? $relativeXml : null,
             'actor' => $actor,
         ]);
+
+        try {
+            AdminInvoiceMailLog::create([
+                'invoice_number' => $invoiceNumber,
+                'order_number' => (int) $invoice->intAufNr,
+                'from_address' => $fromAddress,
+                'from_name' => $fromName,
+                'recipient' => $recipient,
+                'intended_recipient' => $intendedRecipient,
+                'external_delivery_enabled' => $externalEnabled,
+                'actor' => $actor,
+                'sent_at' => now(),
+            ]);
+        } catch (\Throwable $e) {
+            // Der Versand ist zu diesem Zeitpunkt bereits erfolgt. Ein Fehler im
+            // Audit-Log darf deshalb keinen vermeintlichen Versandfehler auslösen,
+            // der zu einem unbeabsichtigten Doppelversand führen könnte.
+            Log::error('Invoice mail audit log failed after successful send', [
+                'invoice_number' => $invoiceNumber,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         return [
             'invoiceNumber' => $invoiceNumber,

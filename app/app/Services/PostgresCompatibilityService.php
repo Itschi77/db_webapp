@@ -154,7 +154,29 @@ SQL);
             $views++;
         }
 
+        if ($name === 'accountings') {
+            $this->restoreAccountingsIdentityParity($pgsql);
+        }
+
         return ['views' => $views, 'columns' => $columns];
+    }
+
+    private function restoreAccountingsIdentityParity($pgsql): void
+    {
+        foreach ([
+            ['table' => 'tblauftrag', 'column' => 'intaufnr', 'sequence' => 'tblauftrag_intaufnr_seq'],
+            ['table' => 'tblauftragpos', 'column' => 'intid', 'sequence' => 'tblauftragpos_intid_seq'],
+        ] as $cfg) {
+            $row = $pgsql->selectOne(
+                'SELECT COALESCE(MAX('.$cfg['column'].'), 0) AS max_id FROM dbo.'.$cfg['table']
+            );
+            $max = (int) ($row->max_id ?? 0);
+            $next = $max % 2 === 0 ? $max + 2 : $max + 1;
+
+            $pgsql->unprepared(
+                'ALTER SEQUENCE dbo.'.$cfg['sequence'].' INCREMENT BY 2 RESTART WITH '.$next
+            );
+        }
     }
 
     private function findTargetTableName(array $targetColumns, string $sourceTable): string

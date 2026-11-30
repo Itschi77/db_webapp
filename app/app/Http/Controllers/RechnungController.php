@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AdminConnectionProfile;
+use App\Models\AdminInvoiceMailLog;
 use App\Models\Kunde;
 use App\Models\Zahlungsbedingung;
 use Carbon\Carbon;
@@ -49,8 +50,12 @@ class RechnungController extends Controller
         $zahlungsbedingung = ($auftrag && $auftrag->intZahlungsbedingungID)
             ? Zahlungsbedingung::find($auftrag->intZahlungsbedingungID)
             : null;
+        $mailLogs = AdminInvoiceMailLog::query()
+            ->where('invoice_number', (int) $rechnung->intRechNr)
+            ->orderByDesc('sent_at')
+            ->get();
         $mode = session('frontend_mode','classic');
-        return view($mode.'.rechnungen.show', compact('rechnung','auftrag','kunde','zahlungsbedingung'));
+        return view($mode.'.rechnungen.show', compact('rechnung','auftrag','kunde','zahlungsbedingung','mailLogs'));
     }
     public function markPaid(Request $request, int $rechnung)
     {

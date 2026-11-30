@@ -14,9 +14,9 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{border:1px solid
 <form class="toolbar" method="get"><input name="q" value="{{ request('q') }}" placeholder="Auftragsnr., Kundennr. oder Beschreibung"><button class="button" type="submit">Suchen</button><a class="button" href="{{ route('auftraege.index') }}">Zurücksetzen</a></form>
 <table><thead><tr><th>Auftrag</th><th>Kunde</th><th>Beschreibung</th><th>Erfasst</th><th>Fakturier ab</th><th>Status</th></tr></thead><tbody>
 @foreach($auftraege as $a)
-<tr><td><a href="{{ route('kunden.auftraege.show',[$a->intKID,$a->intAufNr]) }}">{{ $a->intAufNr }}</a></td><td>{{ $a->intKID }}<br><span class="muted">{{ $kunden[$a->intKID]->strName ?? '' }}</span></td><td>{{ $a->strBeschreibung }}</td><td>{{ $a->datErfassungsdatum ? date('d.m.Y',strtotime($a->datErfassungsdatum)) : '' }}</td><td>{{ $a->datFakturierAb ? date('d.m.Y',strtotime($a->datFakturierAb)) : '' }}</td><td>
+<tr><td><a href="{{ route('kunden.auftraege.show',[$a->intKID,$a->intAufNr]) }}">{{ $a->intAufNr }}</a></td><td>{{ $a->intKID }}<br><span class="muted">{{ $kunden[$a->intKID]->strName ?? '' }}</span></td><td>{{ $a->strBeschreibung }}</td><td>{{ $a->datErfassungsdatum ? \App\Support\LegacyDbDate::parse($a->datErfassungsdatum)->format('d.m.Y') : '' }}</td><td>{{ $a->datFakturierAb ? \App\Support\LegacyDbDate::parse($a->datFakturierAb)->format('d.m.Y') : '' }}</td><td>
 @if($a->datStorniereAb)
-    Letztes Fakturierungsdatum {{ date('d.m.Y', strtotime($a->datStorniereAb)) }}
+    Letztes Fakturierungsdatum {{ \App\Support\LegacyDbDate::parse($a->datStorniereAb)->format('d.m.Y') }}
 @elseif($a->boolEingefroren)
     Eingefroren
 @else

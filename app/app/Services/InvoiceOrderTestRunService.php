@@ -285,16 +285,12 @@ class InvoiceOrderTestRunService
             $issues->push('E-Mail-Versand ist aktiviert, aber die Rechnungsanschrift enthält keine gültige E-Mail-Adresse bzw. Empfängerliste.');
         }
 
+        // Alttool-Parität: Ob eine Rechnung per Lastschrift läuft, ergibt sich aus der
+        // Zahlungsbedingung. Die historischen Merkmale boolLastschriftErzeugen/boolSEPA
+        // sind dafür keine zusätzliche Freigabe und werden deshalb nicht als Warnung
+        // im normalen Rechnungslauf ausgewiesen.
         $bankDebit = (bool) ($payment?->boolIstBankeinzug ?? false);
-        if ($bankDebit && ! (bool) $order->boolLastschriftErzeugen) {
-            $warnings->push('Die Zahlungsbedingung ist Bankeinzug, das Auftragsmerkmal „Lastschrift erzeugen“ ist jedoch nicht gesetzt.');
-        }
-        $sepaFlag = (bool) ($address?->boolSEPA ?? false);
         $sepa = $bankDebit && $gross > 0;
-
-        if ($bankDebit && $gross > 0 && ! $sepaFlag) {
-            $warnings->push('Historischer Lastschriftfall ohne gesetztes SEPA-Kennzeichen. Das Alttool behandelte Lastschrift über die Zahlungsbedingung; bitte Stammdaten bei Gelegenheit prüfen.');
-        }
         if ($sepa && ! $this->hasBankDetails($address)) {
             $issues->push('Für den Lastschrifteinzug fehlen IBAN oder vollständige Kontodaten.');
         }

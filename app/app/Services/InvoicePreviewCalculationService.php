@@ -66,6 +66,16 @@ class InvoicePreviewCalculationService
                     $rows->push($this->unsupportedRow($position, $valuation['message'], 'accounting_error', (string) $billingType->strDimension, (int) $billingType->intEinheiten));
                     continue;
                 }
+                if (($valuation['billable'] ?? true) === false) {
+                    $rows->push($this->unsupportedRow(
+                        $position,
+                        $valuation['message'] ?? 'Im gewählten Zeitraum ist für diese Position nichts abzurechnen.',
+                        'not_due',
+                        (string) $billingType->strDimension,
+                        (int) $billingType->intEinheiten
+                    ));
+                    continue;
+                }
                 $quantity = $valuation['quantity'];
                 $quantityLabel = $valuation['quantityLabel'];
                 $unitPrice = $valuation['unitPrice'];
@@ -319,9 +329,17 @@ class InvoicePreviewCalculationService
             ->where('boolAbrechenbar', '<>', 0)
             ->whereDate('dateAbrechenbarStart', '<', $monthStart->addMonth()->toDateString())
             ->whereDate('dateAbrechenbarEnde', '>=', $monthStart->toDateString())
-            ->get(['intAnbindungReferenz']);
+            ->get(['intID', 'intAnbindungReferenz']);
         if ($bindings->isEmpty()) {
-            return ['ok' => true, 'quantity' => 0, 'quantityLabel' => 'Keine Domain in diesem Monat abzurechnen', 'unitPrice' => null, 'base' => 0.0];
+            return [
+                'ok' => true,
+                'billable' => false,
+                'message' => 'Keine Domain in diesem Monat abzurechnen.',
+                'quantity' => 0,
+                'quantityLabel' => '',
+                'unitPrice' => null,
+                'base' => 0.0,
+            ];
         }
 
         $domainMap = $domainsDb->table('tblDomains')
@@ -329,7 +347,15 @@ class InvoicePreviewCalculationService
             ->get(['intID', 'strDomainKlartextname', 'datRegistriertAm'])
             ->keyBy('intID');
         if ($domainMap->count() !== $bindings->count()) {
-            return ['ok' => false, 'message' => 'Mindestens eine aktive Domain-Anbindung verweist auf keinen vorhandenen Domain-Datensatz.'];
+            $missing = $bindings
+                ->filter(fn ($binding) => !$domainMap->has($binding->intAnbindungReferenz))
+                ->map(fn ($binding) => 'Anbindung #'.$binding->intID.' → Domain-ID '.$binding->intAnbindungReferenz)
+                ->join(', ');
+
+            return [
+                'ok' => false,
+                'message' => 'Aktive Domain-Anbindung ohne Domain-Datensatz: '.$missing.'.',
+            ];
         }
         $domainRows = $bindings->map(fn ($binding) => $domainMap->get($binding->intAnbindungReferenz))
             ->sortBy(fn ($domain) => trim((string) $domain->strDomainKlartextname))
@@ -376,7 +402,15 @@ class InvoicePreviewCalculationService
         }
 
         if (!$setup && !$special && !$regular) {
-            return ['ok' => true, 'quantity' => 0, 'quantityLabel' => 'In diesem Monat ist keine Domainposition fällig', 'unitPrice' => null, 'base' => 0.0];
+            return [
+                'ok' => true,
+                'billable' => false,
+                'message' => 'In diesem Monat ist keine Domainposition fällig.',
+                'quantity' => 0,
+                'quantityLabel' => '',
+                'unitPrice' => null,
+                'base' => 0.0,
+            ];
         }
 
         $setupPrice = 0.0;
@@ -402,10 +436,15 @@ class InvoicePreviewCalculationService
         if ($regular) {
             $parts[] = count($regular).' regulär';
         }
-        $names = collect(array_merge($setup, $regular, $special))->pluck('name')->filter()->unique()->values();
+        $periodRows = collect(array_merge($setup, $regular, $special))
+            ->filter(fn ($row) => !empty($row['name']) && !empty($row['start']) && !empty($row['end']))
+            ->unique(fn ($row) => $row['name'].'|'.$row['start']->toDateString().'|'.$row['end']->toDateString())
+            ->values();
         $label = implode(', ', $parts);
-        if ($names->isNotEmpty()) {
-            $label .= ' · '.$names->join(', ');
+        if ($periodRows->isNotEmpty()) {
+            $label .= ' · '.$periodRows->map(
+                fn ($row) => $row['name'].' ('.$row['start']->format('d.m.Y').'-'.$row['end']->format('d.m.Y').')'
+            )->join(', ');
         }
 
         return [

@@ -1,6 +1,6 @@
 # Offene Punkte / TODOs
 
-Stand: 26.09.2026
+Stand: 30.11.2026
 
 Dieses Dokument hält die aktuell offenen, bewusst zurückgestellten und zuletzt abgeschlossenen Punkte der DB-Webapp-Migration fest. Es ergänzt Testprotokoll, Benutzerhandbuch und technische Dokumentation um eine kompakte Arbeitsliste.
 
@@ -24,34 +24,23 @@ Wichtig: Im Testbetrieb darf keine Datei automatisch an eine Bank oder ein exter
 
 ### Rechnungsversand in die Oberfläche integrieren
 
-Status: **Service umgesetzt, UI offen**
+Status: **Basisworkflow umgesetzt**
 
-Der technische Versandservice ist bereits umgesetzt und real getestet. Im Testbetrieb gehen alle Rechnungs-E-Mails ausschließlich an `sw@tops.net`; externer Versand ist deaktiviert.
+Der technische Versandservice ist umgesetzt und real getestet. Der Classic-Rechnungslauf besitzt nach Rechnungserzeugung einen Versanddialog mit vorgesehenem Kundenempfänger, tatsächlichem Testempfänger, konfiguriertem Absender und klarer Kennzeichnung des internen Testmodus. Im Testbetrieb gehen alle Rechnungs-E-Mails ausschließlich an `sw@tops.net`; externer Versand ist deaktiviert.
 
-Noch umzusetzen:
-
-- Versandbutton in der Rechnungs-/Fakturierungsoberfläche
-- Anzeige des ursprünglich vorgesehenen Kundenempfängers
-- Anzeige des tatsächlichen Testempfängers `sw@tops.net`
-- Anzeige der vorgesehenen Anhänge vor dem Versand
-- Bestätigungsdialog vor dem tatsächlichen SMTP-Versand
-- klare Kennzeichnung `TEST – NICHT EXTERN`
+Noch offen:
+- detaillierte Vorschau aller PDF-/XML-Anhänge vor dem Versand,
+- spätere produktive Freigabe des externen Versands nach fachlicher Abnahme.
 
 ### Versandprotokoll in der Oberfläche
 
-Status: **offen**
+Status: **Basisprotokoll umgesetzt**
 
-Versände werden bereits im Laravel-Log protokolliert.
+Ab 30.11.2026 werden erfolgreiche JANUS-Rechnungsversände zusätzlich zum Laravel-Log persistent in `admin_invoice_mail_logs` gespeichert und in der Rechnungsdetailansicht angezeigt. Sichtbar sind Versandzeitpunkt, Absender, tatsächlicher Empfänger, ursprünglich vorgesehener Empfänger und Benutzer/Akteur.
 
-Noch umzusetzen:
-
-- sichtbare Versandhistorie pro Rechnung
-- Versandzeitpunkt
-- Benutzer/Akteur
-- tatsächlicher Empfänger
-- ursprünglich vorgesehener Empfänger
-- PDF-/XML-Anhänge
-- Erfolg oder Fehlermeldung
+Noch offen:
+- persistente Detailanzeige der konkret angehängten PDF-/XML-Dateien,
+- persistente Fehlerhistorie für fehlgeschlagene SMTP-Versuche.
 
 ## 2. Offen – mittlere Priorität
 
@@ -59,11 +48,15 @@ Noch umzusetzen:
 
 Status: **technisch funktionsfähig, optische Abnahme offen**
 
-Zu prüfen:
+Bestätigte Ursache für die Rückmeldungen zu Schrift/Footer vom 30.11.2026:
+- die Word-Vorlage verwendet Segoe UI; diese proprietäre Schrift ist im Linux-/LibreOffice-Container nicht installiert und wird dort ersetzt,
+- der Firmen-/Bankfooter inklusive Aufbewahrungshinweis liegt als schwebendes Word-Textfeld/Shape vor und wird von LibreOffice nicht vollständig Word-identisch gerendert.
 
+Offen ist die Entscheidung zwischen einer LibreOffice-tauglichen Neuformatierung des Footers mit verfügbarer Schrift und einem Windows-/Word-basierten Renderer.
+
+Weiter zu prüfen:
 - lange Positionsbeschreibungen
 - Seitenumbrüche
-- Fußbereich
 - Abstände
 - Rabattdarstellung
 - Storno-/Credit-Note-Darstellung
@@ -72,9 +65,9 @@ Zu prüfen:
 
 ### Druckübergabe
 
-Status: **offen**
+Status: **Basisworkflow umgesetzt, automatische Druckwarteschlange offen**
 
-Papierrechnungen werden im Versandplan erkannt. Eine kontrollierte Druckübergabe bzw. Druckwarteschlange ist noch nicht umgesetzt.
+Papierrechnungen werden im Versandplan erkannt. Nach Rechnungserzeugung zeigt JANUS bei Papieraufträgen nun den Versandweg „Papier“ und den Button **PDF zum Drucken öffnen**; ein E-Mail-Sendebutton wird bei reinen Papierrechnungen nicht mehr angeboten. Eine automatische Übergabe an eine zentrale Druckwarteschlange ist weiterhin nicht umgesetzt.
 
 ## 3. Bewusst zurückgestellt / Sonderfälle
 
@@ -96,23 +89,9 @@ Status: **bewusst blockiert**
 
 ### Git-Stand sichern
 
-Status: **offen**
+Status: **erledigt / laufend fortführen**
 
-Der aktuelle Arbeitsstand enthält unter anderem Änderungen an:
-
-- Mahnwesen
-- E-Rechnung / XRechnung / ZUGFeRD
-- 0-%-USt.-Behandlung
-- Rabatt-Allowances
-- Credit Notes / Storno
-- Rechnungsversand
-- Auftragsverwaltung / freier Einstieg `Neuer Auftrag`
-- Classic-/Modern-Navigation und Buttonpositionen
-- Samba-/AD-Freigabe `JANUS-SMB\\Rechnungen`
-- Dokumentation
-- Tests
-
-Vor dem nächsten größeren Funktionsblock sollte ein sauberer Commit erfolgen. Geheimnisse und die lokale `.env` dürfen nicht versioniert werden.
+Der laufende JANUS-Stand wurde am 30.11.2026 nach `Itschi77/db_webapp`, Branch `main`, synchronisiert. Der erste Vollabgleich erfolgte mit Commit `af940b9` („Sync current JANUS production source“). Sensible Laufzeitdateien wie `.env`, `.env.pre-*`, `ssh/`, `run/`, Backups und Secrets sind ausgeschlossen. Weitere abgeschlossene Änderungspakete sollen zeitnah committed und gepusht werden.
 
 ### Weitere Regressionstests unter Compatibility Level 150
 
@@ -157,7 +136,7 @@ Status: **laufend**
 
 - Fachabnahme Excel-Zeile 10: Kundendaten können als vCard 3.0 exportiert werden; JANUS speichert die `.vcf` zentral unter `\\janus-smb\Visitenkarten`, zeigt den UNC-Dateipfad mit Kopierfunktion an und verwaltet Löschvorgänge ausschließlich im geschützten Adminbereich; erneuter Export bereinigt ältere vCards desselben Kunden automatisch
 - Fachabnahme Excel-Zeile 3: Rechnungs-Einzelansicht kann offene Rechnungen mit frei wählbarem Bezahldatum sowie den Schnellwerten Gestern/Heute/bei Fälligkeit als bezahlt markieren; `boolBezahlt`, `datBezahlDatum` und `fBezahlterBetrag` werden atomar gesetzt, der bezahlte Betrag entspricht automatisch dem Rechnungsbetrag
-- Fachabnahme Excel-Zeile 4: „Export Rechnungslauf“ startet direkt den XLSX-Download ohne vorgeschaltete Eingabemaske; Standardzeitraum automatisch vom 01.01. des Jahres `aktuelles Jahr - 4` bis heute
+- Fachabnahme Excel-Zeile 4: „Export Rechnungslauf“ zeigt vor dem XLSX-Export eine frei überschreibbare Eingabe für Start- und Enddatum; Standardzeitraum automatisch vom 01.01. des Jahres `aktuelles Jahr - 4` bis heute
 - Fachabnahme Excel-Zeile 5: Rechnungsdatum, Fälligkeit, LS-Einzug am und Bezahlt am werden im XLSX als echte Excel-Datumszellen mit Format `dd.mm.yyyy` ausgegeben
 - Fachabnahme Excel-Zeile 1: Alttool-Datumslogik bestätigt und umgesetzt: `datVersendeDatum` = Erzeugungstag; Fälligkeit und Skontofristen basieren auf dem Erzeugungstag statt auf einem ggf. abweichenden Rechnungsdatum
 - Fachabnahme Excel-Zeile 26: historische Mahnvorlagen `Mahnung-3/31/32/33/34.docx` eingebunden; alle aktuell fälligen Rechnungen eines Kunden werden wie im Alttool in einem gemeinsamen Schreiben zusammengefasst, die Vorlage richtet sich nach der höchsten fälligen Stufe; Wiederholungstäter-Regel über die höchste Mahnstufe der letzten sechs Monate sowie historische Gebühren-, Zins- und 3/7/7/7-Tage-Logik übernommen
@@ -167,8 +146,8 @@ Status: **laufend**
 
 Letzter bestätigter Stand:
 
-- **23 Tests**
-- **95 Assertions**
+- **35 Tests**
+- **124 Assertions**
 - **alle erfolgreich**
 
 Dieses TODO-Dokument wird nach jedem abgeschlossenen oder neu aufgenommenen Arbeitspunkt aktualisiert.
