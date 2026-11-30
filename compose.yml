@@ -7,7 +7,13 @@ services:
     volumes:
       - ./app:/var/www/html
       - /mnt/midas-bh:/mnt/midas-bh:ro
+      - /mnt/kamino-safe:/mnt/kamino-safe:ro
       - ./data/rechnungen:/mnt/rechnungen:rw
+      - ./data/visitenkarten:/mnt/visitenkarten:rw
+      - ./ssh:/run/janus-ssh:ro
+      - /etc/janus-backup.credentials:/run/janus-backup/janus-backup.credentials:ro
+      - ./secrets:/run/janus-secrets:ro
+      - ./run/janus-recovery:/run/janus-recovery:ro
     environment:
       APP_ENV: local
     depends_on:
@@ -38,9 +44,28 @@ services:
     container_name: dbapp-backup-worker
     restart: unless-stopped
     working_dir: /var/www/html
-    command: php artisan queue:work database --queue=backups --sleep=3 --tries=1 --timeout=14400
+    command: php artisan queue:work database --queue=backups --sleep=3 --tries=1 --timeout=21600
     volumes:
       - ./app:/var/www/html
+      - /srv/dbapp:/srv/dbapp:ro
+      - ./ssh:/run/janus-ssh:ro
+      - /etc/janus-backup.credentials:/run/janus-backup/janus-backup.credentials:ro
+    environment:
+      APP_ENV: local
+    depends_on:
+      - postgres
+    networks:
+      - dbapp
+
+  migration-worker:
+    image: dbapp-app:latest
+    container_name: dbapp-migration-worker
+    restart: unless-stopped
+    working_dir: /var/www/html
+    command: php artisan queue:work database --queue=migrations --sleep=3 --tries=1 --timeout=21600
+    volumes:
+      - ./app:/var/www/html
+      - ./ssh:/run/janus-ssh:ro
     environment:
       APP_ENV: local
     depends_on:
@@ -52,11 +77,16 @@ services:
     build:
       context: ./docker/samba
     container_name: dbapp-samba
+    hostname: janus-smb
     restart: unless-stopped
-    env_file:
-      - ./secrets/samba.env
+    dns:
+      - 10.79.160.32
+      - 10.79.160.8
     volumes:
       - ./data/rechnungen:/share:rw
+      - ./data/visitenkarten:/visitenkarten:rw
+      - samba_state:/var/lib/samba
+      - samba_cache:/var/cache/samba
     ports:
       - "139:139"
       - "445:445"
@@ -79,3 +109,5 @@ networks:
 
 volumes:
   postgres_data:
+  samba_state:
+  samba_cache:

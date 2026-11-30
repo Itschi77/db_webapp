@@ -156,6 +156,48 @@ return [
     'trust_server_certificate' => env('SQLSRV_TRUST_SERVER_CERTIFICATE', 'true'),
 ],
 
+'pgsql_accountings' => [
+    'driver' => 'pgsql',
+    'host' => env('PGSQL_JANUS_HOST', '10.79.160.154'),
+    'port' => env('PGSQL_JANUS_PORT', '5432'),
+    'database' => env('PGSQL_DB_ACCOUNTINGS', 'accountings'),
+    'username' => env('PGSQL_JANUS_USERNAME', 'janus'),
+    'password' => env('PGSQL_JANUS_PASSWORD', ''),
+    'charset' => 'utf8',
+    'prefix' => '',
+    'prefix_indexes' => true,
+    'search_path' => 'janus_compat,dbo',
+    'sslmode' => env('PGSQL_JANUS_SSLMODE', 'prefer'),
+],
+
+'pgsql_domains' => [
+    'driver' => 'pgsql',
+    'host' => env('PGSQL_JANUS_HOST', '10.79.160.154'),
+    'port' => env('PGSQL_JANUS_PORT', '5432'),
+    'database' => env('PGSQL_DB_DOMAINS', 'domains'),
+    'username' => env('PGSQL_JANUS_USERNAME', 'janus'),
+    'password' => env('PGSQL_JANUS_PASSWORD', ''),
+    'charset' => 'utf8',
+    'prefix' => '',
+    'prefix_indexes' => true,
+    'search_path' => 'janus_compat,dbo',
+    'sslmode' => env('PGSQL_JANUS_SSLMODE', 'prefer'),
+],
+
+'pgsql_topsnetdb_safe' => [
+    'driver' => 'pgsql',
+    'host' => env('PGSQL_JANUS_HOST', '10.79.160.154'),
+    'port' => env('PGSQL_JANUS_PORT', '5432'),
+    'database' => env('PGSQL_DB_TOPSNETDB_SAFE', 'topsnetdb_safe'),
+    'username' => env('PGSQL_JANUS_USERNAME', 'janus'),
+    'password' => env('PGSQL_JANUS_PASSWORD', ''),
+    'charset' => 'utf8',
+    'prefix' => '',
+    'prefix_indexes' => true,
+    'search_path' => 'janus_compat,dbo',
+    'sslmode' => env('PGSQL_JANUS_SSLMODE', 'prefer'),
+],
+
     ],
 
     /*

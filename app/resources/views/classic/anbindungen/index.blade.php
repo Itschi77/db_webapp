@@ -3,9 +3,9 @@
 <div class="window">
 <div style="text-align:right"><a href="{{ route('frontend.switch', 'modern') }}">Zum neuen Frontend wechseln →</a></div>
 <h2>Anbindungen · Auftrag {{ $auftrag->intAufNr }} · Position {{ $position->intID }}</h2>
-<p><a class="button" href="{{ route('kunden.auftraege.positionen.anbindungen.create',[$kunde->intID,$auftrag->intAufNr,$position->intID]) }}">Neue Anbindung</a></p>
+<p><a class="button" href="{{ route('kunden.auftraege.positionen.anbindungen.create',[$kunde->intID,$auftrag->intAufNr,$position->intID]) }}">Neue Anbindung</a> <a class="button" href="{{ route('kunden.auftraege.show',[$kunde->intID,$auftrag->intAufNr]) }}">Zurück zum Auftrag</a></p>
 @if($anbindungen->isEmpty())<p>Keine Anbindungen vorhanden.</p>@else
 <table><thead><tr><th>ID</th><th>Art</th><th>Referenz</th><th>Information</th><th>Abrechenbar</th><th>Zeitraum</th><th></th></tr></thead><tbody>
 @foreach($anbindungen as $a)<tr><td>{{ $a->intID }}</td><td>{{ $types[(int)$a->intTyp] ?? 'Typ '.$a->intTyp }}</td><td>{{ $a->intAnbindungReferenz }}</td><td>@if($a->referenzInfo)<strong>{{ $a->referenzInfo['title'] }}</strong><br>{{ $a->referenzInfo['detail'] }}@else{!! nl2br(e(trim($a->strKopieRechnungsinfo ?? ''))) !!}@endif</td><td>{{ $a->boolAbrechenbar ? 'Ja':'Nein' }}</td><td>{{ date('d.m.Y',strtotime($a->dateAbrechenbarStart)) }} – {{ date('d.m.Y',strtotime($a->dateAbrechenbarEnde)) }}</td><td><a class="button" href="{{ route('kunden.auftraege.positionen.anbindungen.edit',[$kunde->intID,$auftrag->intAufNr,$position->intID,$a->intID]) }}">Öffnen</a></td></tr>@endforeach
 </tbody></table>@endif
-<p><a class="button" href="{{ route('kunden.auftraege.show',[$kunde->intID,$auftrag->intAufNr]) }}">Zurück zum Auftrag</a></p></div><script src="{{ asset('js/db-window-manager.js') }}"></script></body></html>
+</div><script src="{{ asset('js/db-window-manager.js') }}"></script></body></html>

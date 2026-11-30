@@ -10,12 +10,13 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{border:1px solid
 <div class="window">
 <div style="text-align:right;margin-bottom:10px"><a href="{{ route('frontend.switch', 'modern') }}">Zum neuen Frontend wechseln →</a></div>
 <h1>Auftragsverwaltung</h1>
+<p><a class="button" href="{{ route('auftraege.create') }}">Neuer Auftrag</a> <a class="button" href="{{ route('dashboard') }}">← Hauptmenü</a></p>
 <form class="toolbar" method="get"><input name="q" value="{{ request('q') }}" placeholder="Auftragsnr., Kundennr. oder Beschreibung"><button class="button" type="submit">Suchen</button><a class="button" href="{{ route('auftraege.index') }}">Zurücksetzen</a></form>
 <table><thead><tr><th>Auftrag</th><th>Kunde</th><th>Beschreibung</th><th>Erfasst</th><th>Fakturier ab</th><th>Status</th></tr></thead><tbody>
 @foreach($auftraege as $a)
 <tr><td><a href="{{ route('kunden.auftraege.show',[$a->intKID,$a->intAufNr]) }}">{{ $a->intAufNr }}</a></td><td>{{ $a->intKID }}<br><span class="muted">{{ $kunden[$a->intKID]->strName ?? '' }}</span></td><td>{{ $a->strBeschreibung }}</td><td>{{ $a->datErfassungsdatum ? date('d.m.Y',strtotime($a->datErfassungsdatum)) : '' }}</td><td>{{ $a->datFakturierAb ? date('d.m.Y',strtotime($a->datFakturierAb)) : '' }}</td><td>
 @if($a->datStorniereAb)
-    Storniert ab {{ date('d.m.Y', strtotime($a->datStorniereAb)) }}
+    Letztes Fakturierungsdatum {{ date('d.m.Y', strtotime($a->datStorniereAb)) }}
 @elseif($a->boolEingefroren)
     Eingefroren
 @else
@@ -25,5 +26,4 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{border:1px solid
 @endforeach
 </tbody></table>
 <div style="margin-top:12px">{{ $auftraege->links() }}</div>
-<p><a class="button" href="{{ route('dashboard') }}">← Hauptmenü</a></p>
 </div><script src="{{ asset('js/db-window-manager.js') }}"></script></body></html>

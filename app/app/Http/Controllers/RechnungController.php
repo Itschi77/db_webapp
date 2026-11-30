@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\AdminConnectionProfile;
 use App\Models\Kunde;
 use App\Models\Zahlungsbedingung;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class RechnungController extends Controller
 {
@@ -14,7 +16,7 @@ class RechnungController extends Controller
     {
         $query = DB::connection('sqlsrv_accountings')->table('tblRechnung as r')
             ->join('tblAuftrag as a','r.intAufNr','=','a.intAufNr')
-            ->select('r.intID','r.intRechNr','r.intAufNr','r.datRechnungsDatum','r.datFaelligkeitsDatum',
+            ->select('r.intID','r.intRechNr','r.intAufNr','r.datRechnungsDatum','r.datVersendeDatum','r.datFaelligkeitsDatum',
                 'r.boolBezahlt','r.datBezahlDatum','r.fRechnungsbetrag','r.fBezahlterBetrag','r.intMahnstufe',
                 'r.bolRechnungStrittig','r.strKundenNameAufRechnung','a.intKID');
 
@@ -50,6 +52,132 @@ class RechnungController extends Controller
         $mode = session('frontend_mode','classic');
         return view($mode.'.rechnungen.show', compact('rechnung','auftrag','kunde','zahlungsbedingung'));
     }
+    public function markPaid(Request $request, int $rechnung)
+    {
+        $data = $request->validate([
+            'paid_date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $db = DB::connection('sqlsrv_accountings');
+
+        $result = $db->transaction(function () use ($db, $rechnung, $data) {
+            $row = $db->table('tblRechnung')
+                ->where('intID', $rechnung)
+                ->lockForUpdate()
+                ->first();
+
+            abort_unless($row, 404);
+
+            if ((int) ($row->boolBezahlt ?? 0) !== 0) {
+                return [
+                    'already_paid' => true,
+                    'invoice_number' => $row->intRechNr,
+                    'paid_date' => $row->datBezahlDatum,
+                    'amount' => (float) ($row->fBezahlterBetrag ?? 0),
+                ];
+            }
+
+            $paidDate = Carbon::createFromFormat('Y-m-d', $data['paid_date'])->format('Ymd');
+            $amount = (float) $row->fRechnungsbetrag;
+
+            $updated = $db->table('tblRechnung')
+                ->where('intID', $rechnung)
+                ->where('boolBezahlt', 0)
+                ->update([
+                    'datBezahlDatum' => $paidDate,
+                    'fBezahlterBetrag' => $amount,
+                    'boolBezahlt' => 1,
+                ]);
+
+            abort_unless($updated === 1, 409, 'Rechnung wurde zwischenzeitlich geändert.');
+
+            return [
+                'already_paid' => false,
+                'invoice_number' => $row->intRechNr,
+                'paid_date' => $paidDate,
+                'amount' => $amount,
+            ];
+        });
+
+        if ($result['already_paid']) {
+            return back()->with('warning', 'Rechnung '.$result['invoice_number'].' war bereits als bezahlt markiert und wurde nicht verändert.');
+        }
+
+        Log::notice('Rechnung manuell als bezahlt markiert', [
+            'rechnung_id' => $rechnung,
+            'rechnungsnummer' => $result['invoice_number'],
+            'bezahlt_am' => $result['paid_date'],
+            'betrag' => $result['amount'],
+            'actor' => $request->attributes->get('ad_username'),
+        ]);
+
+        return back()->with(
+            'status',
+            'Rechnung '.$result['invoice_number'].' wurde als bezahlt markiert. Bezahlter Betrag: '.number_format($result['amount'], 2, ',', '.').' €.'
+        );
+    }
+
+    public function markUnpaid(Request $request, int $rechnung)
+    {
+        $db = DB::connection('sqlsrv_accountings');
+
+        $result = $db->transaction(function () use ($db, $rechnung) {
+            $row = $db->table('tblRechnung')
+                ->where('intID', $rechnung)
+                ->lockForUpdate()
+                ->first();
+
+            abort_unless($row, 404);
+
+            if ((int) ($row->boolBezahlt ?? 0) === 0) {
+                return [
+                    'already_open' => true,
+                    'invoice_number' => $row->intRechNr,
+                    'previous_paid_date' => $row->datBezahlDatum,
+                    'previous_amount' => (float) ($row->fBezahlterBetrag ?? 0),
+                ];
+            }
+
+            $previousPaidDate = $row->datBezahlDatum;
+            $previousAmount = (float) ($row->fBezahlterBetrag ?? 0);
+
+            $updated = $db->table('tblRechnung')
+                ->where('intID', $rechnung)
+                ->where('boolBezahlt', '<>', 0)
+                ->update([
+                    'boolBezahlt' => 0,
+                    'datBezahlDatum' => null,
+                    'fBezahlterBetrag' => 0,
+                ]);
+
+            abort_unless($updated === 1, 409, 'Rechnung wurde zwischenzeitlich geändert.');
+
+            return [
+                'already_open' => false,
+                'invoice_number' => $row->intRechNr,
+                'previous_paid_date' => $previousPaidDate,
+                'previous_amount' => $previousAmount,
+            ];
+        });
+
+        if ($result['already_open']) {
+            return back()->with('warning', 'Rechnung '.$result['invoice_number'].' war bereits offen und wurde nicht verändert.');
+        }
+
+        Log::warning('Rechnung manuell wieder auf offen gesetzt', [
+            'rechnung_id' => $rechnung,
+            'rechnungsnummer' => $result['invoice_number'],
+            'vorher_bezahlt_am' => $result['previous_paid_date'],
+            'vorher_bezahlter_betrag' => $result['previous_amount'],
+            'actor' => $request->attributes->get('ad_username'),
+        ]);
+
+        return back()->with(
+            'status',
+            'Rechnung '.$result['invoice_number'].' wurde wieder auf offen gesetzt. Bezahldatum und bezahlter Betrag wurden zurückgesetzt.'
+        );
+    }
+
     public function file(int $rechnung)
     {
         $record = DB::connection('sqlsrv_accountings')->table('tblRechnung')->where('intID', $rechnung)->first();

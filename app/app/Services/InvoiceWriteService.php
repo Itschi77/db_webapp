@@ -25,18 +25,27 @@ class InvoiceWriteService
     {
         $db = DB::connection('sqlsrv_accountings');
         $required = [
-            'tblRechnungsNummern' => ['SELECT', 'UPDATE', 'INSERT'],
+            'tblRechnungsnummern' => ['SELECT', 'UPDATE', 'INSERT'],
             'tblRechnung' => ['SELECT', 'INSERT'],
             'tblAuftragPosBerechnet' => ['SELECT', 'INSERT'],
             'tblAccountingKonto' => ['SELECT', 'INSERT', 'DELETE'],
         ];
         $permissions = [];
+        $driver = $db->getDriverName();
         foreach ($required as $table => $actions) {
             foreach ($actions as $action) {
-                $value = $db->selectOne(
-                    "SELECT HAS_PERMS_BY_NAME(?, 'OBJECT', ?) AS allowed",
-                    ['dbo.'.$table, $action],
-                );
+                if ($driver === 'pgsql') {
+                    $identifier = 'janus_compat."'.$table.'"';
+                    $value = $db->selectOne(
+                        'SELECT has_table_privilege(current_user, ?, ?) AS allowed',
+                        [$identifier, $action],
+                    );
+                } else {
+                    $value = $db->selectOne(
+                        "SELECT HAS_PERMS_BY_NAME(?, 'OBJECT', ?) AS allowed",
+                        ['dbo.'.$table, $action],
+                    );
+                }
                 $permissions[$table][$action] = (bool) ($value->allowed ?? false);
             }
         }
@@ -59,6 +68,8 @@ class InvoiceWriteService
         CarbonImmutable $invoiceDate,
         bool $includeAccountings,
         string $actor,
+        ?string $manualPdf = null,
+        ?int $expectedInvoiceNumber = null,
     ): array {
         if (! config('invoicing.writes_enabled')) {
             throw new RuntimeException('Die produktive Schreibfunktion ist serverseitig deaktiviert.');
@@ -80,12 +91,12 @@ class InvoiceWriteService
         $storedXmlRelativePath = null;
         try {
             $result = $db->transaction(function () use (
-                $db, $orderNumber, $from, $to, $invoiceDate, $includeAccountings, &$storedRelativePath, &$storedXmlRelativePath
+                $db, $orderNumber, $from, $to, $invoiceDate, $includeAccountings, $manualPdf, $expectedInvoiceNumber, &$storedRelativePath, &$storedXmlRelativePath
             ) {
-                $order = $db->selectOne(
-                    'SELECT * FROM dbo.tblAuftrag WITH (UPDLOCK, HOLDLOCK) WHERE intAufNr = ?',
-                    [$orderNumber],
-                );
+                $order = $db->table('tblAuftrag')
+                    ->where('intAufNr', $orderNumber)
+                    ->lockForUpdate()
+                    ->first();
                 if (! $order) {
                     throw new RuntimeException('Der Auftrag ist nicht mehr vorhanden.');
                 }
@@ -110,12 +121,15 @@ class InvoiceWriteService
                 }
 
                 $invoiceNumber = $this->reserveNumber($db, $invoiceDate);
+                if ($manualPdf !== null && $expectedInvoiceNumber !== null && $invoiceNumber !== $expectedInvoiceNumber) {
+                    throw new RuntimeException('Die Rechnungsnummer hat sich seit der manuellen PDF-Korrektur geändert. Bitte Word/PDF erneut aus dem aktuellen Rechnungslauf erzeugen.');
+                }
                 $invoiceDocument = [
                     'order' => $order,
                     'calculation' => $preview,
                     'testRun' => $testRun,
                 ];
-                $pdf = $this->templatePdf->render(
+                $pdf = $manualPdf ?? $this->templatePdf->render(
                     $invoiceDocument, $invoiceNumber, $from, $to
                 );
                 $einvoiceFormat = null;
@@ -218,10 +232,13 @@ class InvoiceWriteService
     private function reserveNumber($db, CarbonImmutable $invoiceDate): int
     {
         $year = $invoiceDate->year;
-        $counter = $db->selectOne(
-            'SELECT intID, intLfdNr FROM dbo.tblRechnungsNummern WITH (UPDLOCK, HOLDLOCK) WHERE intRechnungsJahr = ?',
-            [$year],
-        );
+        $this->acquireInvoiceNumberLock($db, $year);
+
+        $counter = $db->table('tblRechnungsnummern')
+            ->select('intID', 'intLfdNr')
+            ->where('intRechnungsJahr', $year)
+            ->lockForUpdate()
+            ->first();
         $storedMaximum = (int) ($db->table('tblRechnung')
             ->whereBetween('intRechNr', [$year * 1_000_000, $year * 1_000_000 + 999_999])
             ->max('intRechNr') ?? 0);
@@ -236,9 +253,9 @@ class InvoiceWriteService
             throw new RuntimeException('Der Rechnungsnummernkreis ist ausgeschöpft.');
         }
         if ($counter) {
-            $db->table('tblRechnungsNummern')->where('intID', $counter->intID)->update(['intLfdNr' => $nextSequence]);
+            $db->table('tblRechnungsnummern')->where('intID', $counter->intID)->update(['intLfdNr' => $nextSequence]);
         } else {
-            $db->table('tblRechnungsNummern')->insert([
+            $db->table('tblRechnungsnummern')->insert([
                 'intRechnungsJahr' => $year,
                 'intLfdNr' => $nextSequence,
                 'rowguid' => (string) Str::uuid(),
@@ -246,6 +263,45 @@ class InvoiceWriteService
         }
 
         return $year * 1_000_000 + $nextSequence;
+    }
+
+    private function acquireInvoiceNumberLock($db, int $year): void
+    {
+        $driver = $db->getDriverName();
+
+        if ($driver === 'pgsql') {
+            // Transaktionsgebundene Sperre pro Rechnungsjahr. Sie schützt auch
+            // den Fall, dass für das Jahr noch keine Zählerzeile existiert.
+            $db->statement("SET LOCAL lock_timeout = '10s'");
+            $db->selectOne(
+                'SELECT pg_advisory_xact_lock(?, ?) AS locked',
+                [124579, $year],
+            );
+
+            return;
+        }
+
+        if ($driver === 'sqlsrv') {
+            $result = $db->selectOne(
+                'DECLARE @result int;
+                 EXEC @result = sys.sp_getapplock
+                    @Resource = ?,
+                    @LockMode = ?,
+                    @LockOwner = ?,
+                    @LockTimeout = ?;
+                 SELECT @result AS result;',
+                ['JANUS:invoice-number:'.$year, 'Exclusive', 'Transaction', 10000],
+            );
+
+            $code = (int) ($result->result ?? -999);
+            if ($code < 0) {
+                throw new RuntimeException('Der Rechnungsnummernkreis konnte nicht exklusiv gesperrt werden (Code '.$code.').');
+            }
+
+            return;
+        }
+
+        throw new RuntimeException('Unbekannter Datenbanktreiber für die Rechnungsnummern-Sperre: '.$driver);
     }
 
     private function invoiceValues(array $run, int $number, string $pdfPath): array
@@ -258,6 +314,7 @@ class InvoiceWriteService
             'intRechNr' => $number,
             'intAufNr' => (int) $run['order']->intAufNr,
             'datRechnungsDatum' => $this->sqlDate($run['invoiceDate']),
+            'datVersendeDatum' => $this->sqlDate($run['dispatchDate']),
             'datFaelligkeitsDatum' => $this->sqlDate($run['dueDate']),
             'boolBezahlt' => 0,
             'fBezahlterBetrag' => 0,

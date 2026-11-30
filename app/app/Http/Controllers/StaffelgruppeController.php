@@ -32,7 +32,7 @@ class StaffelgruppeController extends Controller
     public function store(Request $request)
     {
         $data = $this->groupData($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblStaffelgruppe')->insertGetId($data,'intID');
         return redirect()->route('staffelgruppen.edit',$id)->with('status','Staffelgruppe angelegt.');
     }
@@ -47,7 +47,7 @@ class StaffelgruppeController extends Controller
     public function storePreis(Request $request, int $staffelgruppe)
     {
         $this->find($staffelgruppe);
-        $data = $this->priceData($request) + ['intStaffelgruppeID'=>$staffelgruppe,'rowguid'=>DB::raw('NEWID()')];
+        $data = $this->priceData($request) + ['intStaffelgruppeID'=>$staffelgruppe,'rowguid'=>(string) \Illuminate\Support\Str::uuid()];
         DB::connection('sqlsrv_accountings')->table('tblStaffelpreise')->insert($data);
         return redirect()->route('staffelgruppen.edit',$staffelgruppe)->with('status','Preisstufe angelegt.');
     }
@@ -82,7 +82,7 @@ class StaffelgruppeController extends Controller
         while ($i < (int)$v['endwert']) {
             $i += (int)$v['schrittweite'];
             $preis += (float)$v['schrittpreis'];
-            $rows[]=['intMenge'=>$i,'intvkpreis'=>$preis,'intStaffelgruppeID'=>$staffelgruppe,'rowguid'=>DB::raw('NEWID()')];
+            $rows[]=['intMenge'=>$i,'intvkpreis'=>$preis,'intStaffelgruppeID'=>$staffelgruppe,'rowguid'=>(string) \Illuminate\Support\Str::uuid()];
         }
         DB::connection('sqlsrv_accountings')->transaction(function() use ($rows) {
             foreach (array_chunk($rows,200) as $chunk) DB::connection('sqlsrv_accountings')->table('tblStaffelpreise')->insert($chunk);

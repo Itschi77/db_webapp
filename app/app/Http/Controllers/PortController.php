@@ -35,7 +35,7 @@ class PortController extends Controller
 
     public function store(Request $request)
     {
-        $data=$this->validatedData($request);$data['rowguid']=DB::raw('NEWID()');
+        $data=$this->validatedData($request);$data['rowguid']=(string) \Illuminate\Support\Str::uuid();
         $id=DB::connection('sqlsrv_accountings')->table('tblPort')->insertGetId($data,'intid');
         return session('frontend_mode','classic')==='modern'?redirect()->route('ports.edit',$id)->with('status','Port angelegt.'):redirect()->route('ports.index',['rid'=>$id])->with('status','Port angelegt.');
     }

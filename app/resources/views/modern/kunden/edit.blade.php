@@ -471,15 +471,19 @@ input[type="date"] {
 
             <div class="field">
                 <div class="label">Kundenordner im Intranet</div>
-                <div>
+                <div style="display:flex;gap:8px;align-items:center;min-width:0">
                     <input
+                        id="customer-folder-path"
                         type="text"
                         name="strIntranetFolderPath"
                         value="{{ old(
                             'strIntranetFolderPath',
                             $kunde->strIntranetFolderPath
                         ) }}"
+                        style="flex:1;min-width:0"
                     >
+                    <button type="button" class="button" onclick="chooseCustomerFolder()">Auswählen</button>
+                    <button type="button" class="button" onclick="copyCustomerFolderPath()">Pfad kopieren</button>
                 </div>
             </div>
 
@@ -542,5 +546,31 @@ input[type="date"] {
 
 </div>
 
+<script>
+function chooseCustomerFolder(){
+    window.open(@js(route('kunden.folder-picker',$kunde->intID)),'janus-folder-picker','width=900,height=680,resizable=yes,scrollbars=yes');
+}
+function janusFolderSelected(path){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    if(!input) return;
+    input.value=path;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    const form=document.getElementById('customer-folder-form');
+    if(form) form.submit();
+}
+async function copyCustomerFolderPath(){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    const path=(input?.value||'').trim();
+    if(!path){alert('Kein Kundenordner hinterlegt.');return;}
+    try{
+        await navigator.clipboard.writeText(path);
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }catch(e){
+        input?.select?.();
+        document.execCommand('copy');
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }
+}
+</script>
 <script src="{{ asset('js/db-window-manager.js') }}"></script></body>
 </html>

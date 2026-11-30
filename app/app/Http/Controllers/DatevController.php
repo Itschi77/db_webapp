@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Kunde;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,9 +35,8 @@ class DatevController extends Controller
             ->join('tblRechnung as r', 'r.intID', '=', 'b.intRechnungIntID')
             ->join('tblAuftragPos as p', 'p.intID', '=', 'b.intAufPosID')
             ->leftJoin('tblDatevBezeichnungen as d', 'd.intID', '=', 'b.intDatevID')
-            ->whereRaw('r.datRechnungsDatum >= DATEFROMPARTS(?,?,?) AND r.datRechnungsDatum < DATEADD(day,1,DATEFROMPARTS(?,?,?))', [
-                $vonDate->year,$vonDate->month,$vonDate->day,$bisDate->year,$bisDate->month,$bisDate->day,
-            ])
+            ->whereDate('r.datRechnungsDatum', '>=', $vonDate->toDateString())
+            ->whereDate('r.datRechnungsDatum', '<=', $bisDate->toDateString())
             ->select('r.intID as rechnungID','r.intRechNr','r.datRechnungsDatum','b.intAufPosID','b.intKopieKundenID','b.strKopieBeschreibung','b.fBetrag','b.fSteuern','p.fRabattInProzent','d.strDatevKontierung','d.stDatevBezeichnung')
             ->orderBy('r.intRechNr')->orderBy('d.strDatevKontierung')->orderBy('b.intAufPosID')->get();
 
@@ -53,8 +53,80 @@ class DatevController extends Controller
             $row->bruttoR = $row->betragR + $row->steuernR;
         }
 
+        $rechnungen = collect();
+        $gesamtsumme = (object)['netto' => 0.0, 'steuer' => 0.0, 'brutto' => 0.0];
+
+        if ($variant === 'kurz') {
+            $rechnungen = $rows->groupBy('rechnungID')->map(function ($items) {
+                $first = $items->first();
+                $positionen = $items
+                    ->groupBy(fn ($row) => $row->datevProdukt.'|'.$row->datevProduktBezeichnung)
+                    ->map(function ($produktItems) {
+                        $produkt = $produktItems->first();
+                        return (object)[
+                            'datevProdukt' => $produkt->datevProdukt,
+                            'datevProduktBezeichnung' => $produkt->datevProduktBezeichnung,
+                            'anzahl' => $produktItems->count(),
+                            'netto' => $produktItems->sum('betragR'),
+                            'steuer' => $produktItems->sum('steuernR'),
+                            'steuerProzent' => abs((float)$produktItems->sum('betragR')) > 0.00001
+                                ? round(((float)$produktItems->sum('steuernR') / (float)$produktItems->sum('betragR')) * 100)
+                                : null,
+                            'brutto' => $produktItems->sum('bruttoR'),
+                        ];
+                    })->values();
+
+                return (object)[
+                    'intRechNr' => $first->intRechNr,
+                    'datRechnungsDatum' => $first->datRechnungsDatum,
+                    'datevKunde' => $first->datevKunde,
+                    'positionen' => $positionen,
+                    'netto' => $items->sum('betragR'),
+                    'steuer' => $items->sum('steuernR'),
+                    'brutto' => $items->sum('bruttoR'),
+                ];
+            })->values();
+
+            $gesamtsumme = (object)[
+                'netto' => $rows->sum('betragR'),
+                'steuer' => $rows->sum('steuernR'),
+                'brutto' => $rows->sum('bruttoR'),
+            ];
+        }
+
         $mode = session('frontend_mode', 'classic');
-        return view($mode.'.datev.rechnungen', compact('rows','variant','von','bis'));
+        return view($mode.'.datev.rechnungen', compact('rows','rechnungen','gesamtsumme','variant','von','bis'));
+    }
+
+    public function rechnungenPdf(Request $request)
+    {
+        ini_set('memory_limit', '512M');
+
+        $pdfRequest = Request::create('/datev/rechnungen', 'GET', [
+            'variante' => 'kurz',
+            'von' => $request->get('von', '2024-01-01'),
+            'bis' => $request->get('bis', '2024-01-31'),
+        ]);
+
+        $view = $this->rechnungen($pdfRequest);
+        abort_unless($view instanceof \Illuminate\View\View, 422, 'Ungültiger Datumsbereich.');
+        $data = $view->getData();
+
+        $filename = sprintf(
+            'DATEV-Kontierungsuebersicht-%s-bis-%s.pdf',
+            str_replace('-', '', $data['von']),
+            str_replace('-', '', $data['bis'])
+        );
+
+        return Pdf::loadView('datev.rechnungen-pdf', [
+            'rechnungen' => $data['rechnungen'],
+            'gesamtsumme' => $data['gesamtsumme'],
+            'von' => $data['von'],
+            'bis' => $data['bis'],
+            'generatedAt' => now(),
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download($filename);
     }
 
     public function produkte(Request $request)
@@ -95,7 +167,7 @@ class DatevController extends Controller
     {
         $ids = DB::connection('sqlsrv_accountings')->table('tblAuftrag')
             ->where('boolPapierrechnung','<>',0)
-            ->where(function($q){ $q->whereNull('datStorniereAb')->orWhereRaw('datStorniereAb > DATEFROMPARTS(2000,12,31)'); })
+            ->where(function($q){ $q->whereNull('datStorniereAb')->orWhere('datStorniereAb', '>', '2000-12-31'); })
             ->pluck('intKID')->unique()->values();
         $kunden = Kunde::whereIn('intID',$ids)->whereNull('strDatevKundenKonto')->orderBy('strName')->get();
         $mode = session('frontend_mode', 'classic');
@@ -104,7 +176,7 @@ class DatevController extends Controller
 
     public function kundenkonten()
     {
-        $kunden = Kunde::whereNotNull('strDatevKundenKonto')->whereRaw('LEN(strDatevKundenKonto) > 0')->orderBy('strDatevKundenKonto')->get();
+        $kunden = Kunde::whereNotNull('strDatevKundenKonto')->where('strDatevKundenKonto', '<>', '')->orderBy('strDatevKundenKonto')->get();
         $mode = session('frontend_mode', 'classic');
         return view($mode.'.datev.kundenkonten', compact('kunden'));
     }
@@ -122,7 +194,8 @@ class DatevController extends Controller
             ->join('tblRechnung as r', 'r.intID', '=', 'b.intRechnungIntID')
             ->join('tblAuftragPos as p', 'p.intID', '=', 'b.intAufPosID')
             ->leftJoin('tblDatevBezeichnungen as d', 'd.intID', '=', 'b.intDatevID')
-            ->whereRaw('r.datRechnungsDatum >= DATEFROMPARTS(?,?,?) AND r.datRechnungsDatum < DATEADD(day,1,DATEFROMPARTS(?,?,?))', [$vonDate->year,$vonDate->month,$vonDate->day,$bisDate->year,$bisDate->month,$bisDate->day])
+            ->whereDate('r.datRechnungsDatum', '>=', $vonDate->toDateString())
+            ->whereDate('r.datRechnungsDatum', '<=', $bisDate->toDateString())
             ->select('r.intRechNr','r.datRechnungsDatum','b.intAufPosID','b.intKopieKundenID','b.strKopieBeschreibung','b.fBetrag','b.fSteuern','p.fRabattInProzent','d.strDatevKontierung','d.stDatevBezeichnung')->get();
         $kunden = Kunde::whereIn('intID',$rows->pluck('intKopieKundenID')->filter()->unique())->get()->keyBy('intID');
         foreach($rows as $row){

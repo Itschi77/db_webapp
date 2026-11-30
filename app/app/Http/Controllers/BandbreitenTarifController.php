@@ -27,7 +27,7 @@ class BandbreitenTarifController extends Controller
     public function store(Request $request)
     {
         $data = $this->tarifData($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblBandbreiteStaffel')->insertGetId($data,'intID');
         return redirect()->route('bandbreitentarife.edit',$id)->with('status','Bandbreiten-Tarif angelegt.');
     }
@@ -42,7 +42,7 @@ class BandbreitenTarifController extends Controller
     public function storePreis(Request $request, int $bandbreitentarif)
     {
         $this->find($bandbreitentarif);
-        $data = $this->preisData($request) + ['intStaffelGruppenID'=>$bandbreitentarif,'rowguid'=>DB::raw('NEWID()')];
+        $data = $this->preisData($request) + ['intStaffelGruppenID'=>$bandbreitentarif,'rowguid'=>(string) \Illuminate\Support\Str::uuid()];
         DB::connection('sqlsrv_accountings')->table('tblBandbreiteStaffelPreise')->insert($data);
         return redirect()->route('bandbreitentarife.edit',$bandbreitentarif)->with('status','Preiszeile angelegt.');
     }

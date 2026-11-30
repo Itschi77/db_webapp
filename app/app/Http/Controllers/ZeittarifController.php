@@ -35,7 +35,7 @@ class ZeittarifController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedTarif($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblZeittarife')->insertGetId($data,'intID');
         return redirect()->route('zeittarife.edit',$id)->with('status','Zeittarif angelegt.');
     }
@@ -54,7 +54,7 @@ class ZeittarifController extends Controller
         abort_unless($db->table('tblZeittarife')->where('intID',$zeittarif)->exists(),404);
         $data = $this->validatedZone($request);
         $data['intTarifID'] = $zeittarif;
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $db->table('tblZeittarifeZonen')->insert($data);
         return redirect()->route('zeittarife.edit',$zeittarif)->with('status','Zeitfenster angelegt.');
     }

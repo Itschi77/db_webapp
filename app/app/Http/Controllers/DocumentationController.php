@@ -33,6 +33,16 @@ class DocumentationController extends Controller
             'file' => 'TESTPROTOKOLL.md',
             'filename' => 'Testprotokoll-Fehleranalyse.pdf',
         ],
+        'todos' => [
+            'title' => 'Offene Punkte / TODOs',
+            'file' => 'TODOS.md',
+            'filename' => 'Offene-Punkte-TODOs.pdf',
+        ],
+        'janus-db' => [
+            'title' => 'JANUS-DB / PostgreSQL',
+            'file' => 'JANUS_DB.md',
+            'filename' => 'JANUS-DB-PostgreSQL.pdf',
+        ],
     ];
 
     public function migration()
@@ -58,6 +68,16 @@ class DocumentationController extends Controller
     public function testProtocol()
     {
         return $this->render('test-protocol');
+    }
+
+    public function todos()
+    {
+        return $this->render('todos');
+    }
+
+    public function janusDb()
+    {
+        return $this->render('janus-db');
     }
 
     public function pdf(string $document)

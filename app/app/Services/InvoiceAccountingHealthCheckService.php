@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -23,23 +24,24 @@ class InvoiceAccountingHealthCheckService
             $issues,
             'IP-Accounting HERMES',
             fn () => $db->table('tblAccountingNetzeTageswerte')
-                ->whereRaw("RTRIM(strQuelle) = 'hermes'")
-                ->max('dateofRecordCreation'),
+                ->where('strQuelle', 'hermes')
+                ->max('dateOfRecordCreation'),
             $now->subMinutes(60),
         );
         $this->checkLatest(
             $issues,
             'Accounting-Monatssummen',
-            fn () => $db->table('tblAnbindungAuswertung')->max('dateofRecordCreation'),
+            fn () => $db->table('tblAnbindungAuswertung')->max('dateOfRecordCreation'),
             $now->subHours(26),
         );
 
         $this->safeCheck($issues, 'Portbeschreibungen', function () use ($db, &$issues) {
+            $grammar = $db->getQueryGrammar();
+            $must = $grammar->wrap('strIfDescrMust');
+            $current = $grammar->wrap('strIfDescrCurrent');
             $count = $db->table('tblPort')
-                ->where('boolDeaktiviert', 0)
-                ->whereRaw(
-                    "RTRIM(ISNULL(strIfDescrMust, '')) <> RTRIM(ISNULL(strIfDescrCurrent, ''))"
-                )
+                ->where('boolDeaktiviert', false)
+                ->whereRaw("RTRIM(COALESCE({$must}, '')) <> RTRIM(COALESCE({$current}, ''))")
                 ->count();
 
             if ($count > 0) {
@@ -55,9 +57,9 @@ class InvoiceAccountingHealthCheckService
                 ->min('dateIfDescrCurrent');
             $limit = $now->subHours(14);
 
-            if ($oldest === null || CarbonImmutable::parse($oldest)->lt($limit)) {
+            if ($oldest === null || LegacyDbDate::parse($oldest)->lt($limit)) {
                 $value = $oldest
-                    ? CarbonImmutable::parse($oldest)->format('d.m.Y H:i')
+                    ? LegacyDbDate::parse($oldest)->format('d.m.Y H:i')
                     : 'kein Zeitstempel';
                 $issues[] = $this->issue(
                     'Port-Aktualisierung',
@@ -83,9 +85,9 @@ class InvoiceAccountingHealthCheckService
         ) {
             $latest = $query();
 
-            if ($latest === null || CarbonImmutable::parse($latest)->lt($limit)) {
+            if ($latest === null || LegacyDbDate::parse($latest)->lt($limit)) {
                 $value = $latest
-                    ? CarbonImmutable::parse($latest)->format('d.m.Y H:i')
+                    ? LegacyDbDate::parse($latest)->format('d.m.Y H:i')
                     : 'kein Datensatz';
                 $issues[] = $this->issue(
                     $label,

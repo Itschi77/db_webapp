@@ -15,11 +15,12 @@ class InvoiceNumberSimulationService
         $last = $first + 999_999;
         $db = DB::connection('sqlsrv_accountings');
 
+        $invoiceNumber = $db->getQueryGrammar()->wrap('intRechNr');
         $stats = $db->table('tblRechnung')
             ->whereBetween('intRechNr', [$first, $last])
             ->selectRaw(
-                'MAX(intRechNr) AS current_number, COUNT(*) AS invoice_count, '.
-                'COUNT(DISTINCT intRechNr) AS distinct_count'
+                "MAX({$invoiceNumber}) AS current_number, COUNT(*) AS invoice_count, ".
+                "COUNT(DISTINCT {$invoiceNumber}) AS distinct_count"
             )
             ->first();
 
@@ -29,7 +30,7 @@ class InvoiceNumberSimulationService
         $counter = null;
         $counterReadable = true;
         try {
-            $counter = $db->table('tblRechnungsNummern')
+            $counter = $db->table('tblRechnungsnummern')
                 ->where('intRechnungsJahr', $year)
                 ->value('intLfdNr');
             $counter = $counter !== null ? (int) $counter : null;
@@ -54,7 +55,7 @@ class InvoiceNumberSimulationService
 
         $warnings = [];
         if (! $counterReadable) {
-            $warnings[] = 'Die Zählertabelle tblRechnungsNummern ist für janus_connect noch nicht lesbar; ersatzweise wird MAX(intRechNr) verwendet.';
+            $warnings[] = 'Die Zählertabelle tblRechnungsnummern ist für janus_connect noch nicht lesbar; ersatzweise wird MAX(intRechNr) verwendet.';
         } elseif ($counterCurrent !== null && $storedCurrent !== null && $counterCurrent !== $storedCurrent) {
             $warnings[] = 'Zählertabelle und höchste gespeicherte Rechnungsnummer weichen voneinander ab.';
         }
@@ -75,7 +76,7 @@ class InvoiceNumberSimulationService
             'year' => $year,
             'current' => $current,
             'next' => $next,
-            'source' => $counterCurrent !== null ? 'tblRechnungsNummern' : 'tblRechnung (Fallback)',
+            'source' => $counterCurrent !== null ? 'tblRechnungsnummern' : 'tblRechnung (Fallback)',
             'counterReadable' => $counterReadable,
             'invoiceCount' => (int) ($stats?->invoice_count ?? 0),
             'duplicateCount' => $duplicateCount,

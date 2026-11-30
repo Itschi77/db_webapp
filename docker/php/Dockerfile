@@ -11,6 +11,8 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     libzip-dev \
     libicu-dev \
+    postgresql-client \
+    smbclient \
     libreoffice-writer \
     fonts-dejavu-core \
     fonts-liberation \

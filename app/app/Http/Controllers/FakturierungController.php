@@ -10,10 +10,13 @@ use App\Services\InvoiceDocumentPreviewService;
 use App\Services\InvoiceEInvoiceService;
 use App\Services\InvoiceHistoricalParityBatchService;
 use App\Services\InvoiceHistoricalParityService;
+use App\Services\InvoiceMailService;
 use App\Services\InvoiceNumberSimulationService;
+use App\Services\InvoiceOfficePdfService;
 use App\Services\InvoiceOrderTestRunService;
 use App\Services\InvoicePreviewCalculationService;
 use App\Services\InvoiceTemplatePdfService;
+use App\Services\InvoiceWordTemplateService;
 use App\Services\InvoiceWriteService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -30,7 +33,7 @@ class FakturierungController extends Controller
         $request->validate([
             'von' => ['nullable', 'date'],
             'bis' => ['nullable', 'date', 'after_or_equal:von'],
-            'art' => ['nullable', 'in:nachtraeglich,voraus,domain'],
+            'art' => ['nullable', 'in:nachtraeglich,voraus,domain,sonderfaelle'],
             'q' => ['nullable', 'string', 'max:100'],
             'auftragsnr' => ['nullable', 'integer', 'min:0'],
             'kundennr' => ['nullable', 'integer', 'min:0'],
@@ -42,6 +45,8 @@ class FakturierungController extends Controller
             'vergleich' => ['nullable', 'integer', 'min:1'],
             'anzeige' => ['nullable', 'in:abrechenbar,alle'],
             'paritaetslauf' => ['nullable', 'in:1'],
+            'liste' => ['nullable', 'in:1'],
+            'info' => ['nullable', 'in:paritaet,konsistenz'],
         ]);
 
         $today = CarbonImmutable::today();
@@ -49,18 +54,24 @@ class FakturierungController extends Controller
         $von = CarbonImmutable::parse($request->input('von', $previousMonth->startOfMonth()->toDateString()))->startOfDay();
         $bis = CarbonImmutable::parse($request->input('bis', $previousMonth->endOfMonth()->toDateString()))->endOfDay();
         $art = $request->input('art', 'nachtraeglich');
+        $info = $request->input('info');
         $q = trim((string) $request->input('q', ''));
         $auftragsnr = (int) $request->input('auftragsnr', 0);
         $kundennr = (int) $request->input('kundennr', 0);
         $accountings = $request->input('accountings') === '1';
-        $rechnungsdatum = CarbonImmutable::parse($request->input('rechnungsdatum', $bis->toDateString()))->startOfDay();
+        $rechnungsdatum = CarbonImmutable::parse($request->input('rechnungsdatum', $today->toDateString()))->startOfDay();
         $lauf = $request->input('lauf');
         $anzeige = $request->input('anzeige', 'abrechenbar');
         $mode = $request->input('ansicht', session('frontend_mode', 'classic'));
 
         $db = DB::connection('sqlsrv_accountings');
+        $grammar = $db->getQueryGrammar();
         $latestInvoice = $db->table('tblRechnung')
-            ->selectRaw('intAufNr, MAX(datRechnungsDatum) AS letztesRechnungsdatum')
+            ->selectRaw(
+                $grammar->wrap('intAufNr')
+                .', MAX('.$grammar->wrap('datRechnungsDatum').') AS '
+                .$grammar->wrap('letztesRechnungsdatum')
+            )
             ->groupBy('intAufNr');
 
         $query = $db->table('tblAuftrag as a')
@@ -79,23 +90,39 @@ class FakturierungController extends Controller
             ->where(function ($builder) {
                 $builder->whereNull('a.boolSponsoring')->orWhere('a.boolSponsoring', 0);
             })
-            ->whereRaw(
-                'a.datFakturierAb < DATEADD(day, 1, DATEFROMPARTS(?, ?, ?))',
-                [$bis->year, $bis->month, $bis->day]
-            )
+            ->whereDate('a.datFakturierAb', '<=', $bis->toDateString())
             ->where(function ($builder) use ($von) {
-                $builder->whereNull('a.datStorniereAb')->orWhereRaw(
-                    'a.datStorniereAb > DATEFROMPARTS(?, ?, ?)',
-                    [$von->year, $von->month, $von->day]
-                );
+                $builder->whereNull('a.datStorniereAb')
+                    ->orWhereDate('a.datStorniereAb', '>', $von->toDateString());
             });
 
+        $withoutQuarterDates = function ($builder) {
+            foreach (['a.datErstesQuartal', 'a.datZweitesQuartal', 'a.datDrittesQuartal', 'a.datViertesQuartal'] as $field) {
+                $builder->whereNull($field);
+            }
+        };
+
+        $specialDates = collect();
+        for ($day = $von->startOfDay(); $day->lte($bis); $day = $day->addDay()) {
+            $specialDates->push($day->format('d.m.'));
+        }
+        $specialDates = $specialDates->unique()->values()->all();
+
         match ($art) {
-            'voraus' => $query->where('a.boolVoraus', 1),
-            'domain' => $query->where('a.boolVoraus', 0)->where('a.boolDomainrechnung', 1),
-            default => $query->where('a.boolVoraus', 0)->where(function ($builder) {
-                $builder->whereNull('a.boolDomainrechnung')->orWhere('a.boolDomainrechnung', 0);
+            'voraus' => $query->where('a.boolVoraus', 1)->where($withoutQuarterDates),
+            'domain' => $query->where('a.boolVoraus', 0)
+                ->where('a.boolDomainrechnung', 1)
+                ->where($withoutQuarterDates),
+            'sonderfaelle' => $query->where(function ($builder) use ($specialDates) {
+                foreach (['a.datErstesQuartal', 'a.datZweitesQuartal', 'a.datDrittesQuartal', 'a.datViertesQuartal'] as $field) {
+                    $builder->orWhereIn($field, $specialDates);
+                }
             }),
+            default => $query->where('a.boolVoraus', 0)
+                ->where(function ($builder) {
+                    $builder->whereNull('a.boolDomainrechnung')->orWhere('a.boolDomainrechnung', 0);
+                })
+                ->where($withoutQuarterDates),
         };
 
         // Ungefilterte Kandidaten des gewählten Zeitraums/Abrechnungstyps für Kunden- und Gesamttestlauf.
@@ -123,13 +150,30 @@ class FakturierungController extends Controller
         $orderFilterHint = null;
         if ($auftragsnr > 0 && $alleAuftraegeCount === 0) {
             $rawOrder = $db->table('tblAuftrag')->where('intAufNr', $auftragsnr)
-                ->first(['intAufNr', 'boolVoraus', 'boolDomainrechnung']);
+                ->first([
+                    'intAufNr', 'boolVoraus', 'boolDomainrechnung',
+                    'datErstesQuartal', 'datZweitesQuartal', 'datDrittesQuartal', 'datViertesQuartal',
+                ]);
             if ($rawOrder) {
-                $expectedArt = (bool) $rawOrder->boolVoraus
-                    ? 'voraus'
-                    : ((bool) $rawOrder->boolDomainrechnung ? 'domain' : 'nachtraeglich');
+                $hasQuarterDates = collect([
+                    $rawOrder->datErstesQuartal,
+                    $rawOrder->datZweitesQuartal,
+                    $rawOrder->datDrittesQuartal,
+                    $rawOrder->datViertesQuartal,
+                ])->contains(fn ($value) => $value !== null && trim((string) $value) !== '');
+
+                $expectedArt = $hasQuarterDates
+                    ? 'sonderfaelle'
+                    : ((bool) $rawOrder->boolVoraus
+                        ? 'voraus'
+                        : ((bool) $rawOrder->boolDomainrechnung ? 'domain' : 'nachtraeglich'));
                 if ($expectedArt !== $art) {
-                    $labels = ['nachtraeglich' => 'Nachträglich', 'voraus' => 'Im Voraus', 'domain' => 'Domains'];
+                    $labels = [
+                        'nachtraeglich' => 'Nachträglich',
+                        'voraus' => 'Im Voraus',
+                        'domain' => 'Domains',
+                        'sonderfaelle' => 'Sonderfälle',
+                    ];
                     $orderFilterHint = 'Auftrag #'.$auftragsnr.' gehört zur Abrechnungsart „'.$labels[$expectedArt].'“ und wird deshalb mit „'.$labels[$art].'“ nicht angezeigt.';
                 }
             }
@@ -162,6 +206,22 @@ class FakturierungController extends Controller
 
         $abrechenbareAuftraegeCount = $abrechenbareIds->count();
 
+        $classicList = $mode === 'classic' && $request->input('liste') === '1';
+        $classicListKey = $this->classicListKey($von->toDateString(), $bis->toDateString(), $rechnungsdatum->toDateString(), $art, $accountings, $q, $auftragsnr, $kundennr);
+        $classicCheckedIds = collect();
+        if ($classicList) {
+            $candidateIds = $auftraege->pluck('intAufNr')->map(fn ($id) => (int) $id)->values();
+            $storedIds = session()->get('invoice_classic_lists.'.$classicListKey);
+            if (! is_array($storedIds)) {
+                $storedIds = $candidateIds->all();
+                session()->put('invoice_classic_lists.'.$classicListKey, $storedIds);
+            }
+            $classicCheckedIds = collect($storedIds)
+                ->map(fn ($id) => (int) $id)
+                ->intersect($candidateIds)
+                ->values();
+        }
+
         $batchTestRun = null;
         $batchRunError = null;
         if ($lauf) {
@@ -192,6 +252,18 @@ class FakturierungController extends Controller
         $kunden = Kunde::whereIn('intID', $auftraege->pluck('intKID')->unique()->values())
             ->get(['intID', 'strName'])
             ->keyBy('intID');
+
+        $auftraege = $auftraege
+            ->sort(function ($left, $right) use ($kunden) {
+                $leftName = trim((string) ($kunden->get($left->intKID)?->strName ?? ''));
+                $rightName = trim((string) ($kunden->get($right->intKID)?->strName ?? ''));
+                $nameCompare = strnatcasecmp($leftName, $rightName);
+
+                return $nameCompare !== 0
+                    ? $nameCompare
+                    : ((int) $left->intAufNr <=> (int) $right->intAufNr);
+            })
+            ->values();
 
         $selected = null;
         $positionen = collect();
@@ -240,7 +312,11 @@ class FakturierungController extends Controller
                 if ($positionIds->isNotEmpty()) {
                     $berechnet = $db->table('tblAuftragPosBerechnet')
                         ->whereIn('intAufPosID', $positionIds)
-                        ->selectRaw('intAufPosID, COUNT(*) AS anzahl, MAX(BerechnetZum) AS zuletztBerechnet')
+                        ->selectRaw(
+                            $grammar->wrap('intAufPosID')
+                            .', COUNT(*) AS '.$grammar->wrap('anzahl')
+                            .', MAX('.$grammar->wrap('BerechnetZum').') AS '.$grammar->wrap('zuletztBerechnet')
+                        )
                         ->groupBy('intAufPosID')
                         ->get()
                         ->keyBy('intAufPosID');
@@ -328,7 +404,97 @@ class FakturierungController extends Controller
             'anzeige' => $anzeige,
             'alleAuftraegeCount' => $alleAuftraegeCount,
             'abrechenbareAuftraegeCount' => $abrechenbareAuftraegeCount,
+            'info' => $info,
+            'classicList' => $classicList,
+            'classicListKey' => $classicListKey,
+            'classicCheckedIds' => $classicCheckedIds,
         ]);
+    }
+
+    public function saveClassicListSelection(Request $request)
+    {
+        $validated = $request->validate([
+            'list_key' => ['required', 'string', 'size:40'],
+            'checked' => ['nullable', 'array'],
+            'checked.*' => ['integer', 'min:1'],
+            'von' => ['required', 'date'],
+            'bis' => ['required', 'date', 'after_or_equal:von'],
+            'rechnungsdatum' => ['required', 'date'],
+            'art' => ['required', 'in:nachtraeglich,voraus,domain,sonderfaelle'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'auftragsnr' => ['nullable', 'integer', 'min:0'],
+            'kundennr' => ['nullable', 'integer', 'min:0'],
+            'accountings' => ['nullable', 'in:0,1'],
+        ]);
+
+        $checked = collect($validated['checked'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        session()->put('invoice_classic_lists.'.$validated['list_key'], $checked);
+
+        return redirect()->route('fakturierung.index', array_filter([
+            'ansicht' => 'classic',
+            'liste' => '1',
+            'von' => $validated['von'],
+            'bis' => $validated['bis'],
+            'rechnungsdatum' => $validated['rechnungsdatum'],
+            'art' => $validated['art'],
+            'q' => $validated['q'] ?? null,
+            'auftragsnr' => (int) ($validated['auftragsnr'] ?? 0) ?: null,
+            'kundennr' => (int) ($validated['kundennr'] ?? 0) ?: null,
+            'accountings' => ($validated['accountings'] ?? '0') === '1' ? '1' : null,
+        ]))->with('status', 'Auswahl für diesen Rechnungslauf gespeichert.');
+    }
+
+    public function nextClassicInvoice(Request $request)
+    {
+        $validated = $request->validate([
+            'list_key' => ['required', 'string', 'size:40'],
+            'checked' => ['nullable', 'array'],
+            'checked.*' => ['integer', 'min:1'],
+            'candidate_order' => ['required', 'array'],
+            'candidate_order.*' => ['integer', 'min:1'],
+            'von' => ['required', 'date'],
+            'bis' => ['required', 'date', 'after_or_equal:von'],
+            'rechnungsdatum' => ['required', 'date'],
+            'art' => ['required', 'in:nachtraeglich,voraus,domain,sonderfaelle'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'auftragsnr' => ['nullable', 'integer', 'min:0'],
+            'kundennr' => ['nullable', 'integer', 'min:0'],
+            'accountings' => ['nullable', 'in:0,1'],
+        ]);
+
+        $checked = collect($validated['checked'] ?? [])->map(fn ($id) => (int) $id)->unique()->values();
+        session()->put('invoice_classic_lists.'.$validated['list_key'], $checked->all());
+
+        $next = collect($validated['candidate_order'])
+            ->map(fn ($id) => (int) $id)
+            ->first(fn ($id) => $checked->contains($id));
+
+        $params = array_filter([
+            'ansicht' => 'classic',
+            'liste' => '1',
+            'von' => $validated['von'],
+            'bis' => $validated['bis'],
+            'rechnungsdatum' => $validated['rechnungsdatum'],
+            'art' => $validated['art'],
+            'q' => $validated['q'] ?? null,
+            'auftragsnr' => (int) ($validated['auftragsnr'] ?? 0) ?: null,
+            'kundennr' => (int) ($validated['kundennr'] ?? 0) ?: null,
+            'accountings' => ($validated['accountings'] ?? '0') === '1' ? '1' : null,
+        ]);
+
+        if (! $next) {
+            return redirect()->route('fakturierung.index', $params)
+                ->with('status', 'Kein angehak­ter Auftrag mehr in dieser Liste.');
+        }
+
+        $params['auftrag'] = $next;
+
+        return redirect()->to(route('fakturierung.index', $params).'#auftrag-preview');
     }
 
     public function commitInvoice(Request $request, InvoiceWriteService $writer)
@@ -339,11 +505,25 @@ class FakturierungController extends Controller
             'bis' => ['required', 'date', 'after_or_equal:von'],
             'rechnungsdatum' => ['required', 'date'],
             'accountings' => ['nullable', 'in:0,1'],
-            'bestaetigung' => ['required', 'string'],
+            'classic_list_key' => ['nullable', 'string', 'size:40'],
+            'art' => ['nullable', 'in:nachtraeglich,voraus,domain,sonderfaelle'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'auftragsnr' => ['nullable', 'integer', 'min:0'],
+            'kundennr' => ['nullable', 'integer', 'min:0'],
+            'bestaetigung' => ['nullable', 'string'],
+            'guided_ui' => ['nullable', 'in:1'],
         ]);
 
-        if (! hash_equals((string) config('invoicing.confirmation_phrase'), $validated['bestaetigung'])) {
+        if (empty($validated['classic_list_key']) && empty($validated['guided_ui']) && ! hash_equals((string) config('invoicing.confirmation_phrase'), (string) ($validated['bestaetigung'] ?? ''))) {
             return back()->withErrors(['bestaetigung' => 'Der Bestätigungstext stimmt nicht.'])->withInput();
+        }
+
+        $manualPdfMeta = session()->get('invoice_manual_pdf.'.(int) $validated['auftrag']);
+        $manualPdf = null;
+        $expectedInvoiceNumber = null;
+        if (is_array($manualPdfMeta) && ! empty($manualPdfMeta['path']) && is_file($manualPdfMeta['path'])) {
+            $manualPdf = file_get_contents($manualPdfMeta['path']);
+            $expectedInvoiceNumber = (int) ($manualPdfMeta['expected_invoice_number'] ?? 0) ?: null;
         }
 
         try {
@@ -354,6 +534,8 @@ class FakturierungController extends Controller
                 CarbonImmutable::parse($validated['rechnungsdatum'])->startOfDay(),
                 ($validated['accountings'] ?? '0') === '1',
                 (string) $request->attributes->get('ad_username', 'unbekannt'),
+                $manualPdf,
+                $expectedInvoiceNumber,
             );
         } catch (RuntimeException $exception) {
             return back()->withErrors(['rechnung' => $exception->getMessage()])->withInput();
@@ -362,8 +544,83 @@ class FakturierungController extends Controller
             return back()->withErrors(['rechnung' => 'Der Schreibvorgang wurde vollständig zurückgerollt. Details stehen im Anwendungslog.'])->withInput();
         }
 
+        if (is_array($manualPdfMeta)) {
+            session()->forget('invoice_manual_pdf.'.(int) $validated['auftrag']);
+            if (! empty($manualPdfMeta['path']) && is_file($manualPdfMeta['path'])) {
+                @unlink($manualPdfMeta['path']);
+            }
+        }
+
+        if (! empty($validated['classic_list_key'])) {
+            $sessionKey = 'invoice_classic_lists.'.$validated['classic_list_key'];
+            $remaining = collect(session()->get($sessionKey, []))
+                ->map(fn ($id) => (int) $id)
+                ->reject(fn ($id) => $id === (int) $validated['auftrag'])
+                ->values()
+                ->all();
+            session()->put($sessionKey, $remaining);
+        }
+
+        if (! empty($validated['classic_list_key'])) {
+            $returnParams = array_filter([
+                'ansicht' => 'classic',
+                'liste' => '1',
+                'von' => $validated['von'],
+                'bis' => $validated['bis'],
+                'rechnungsdatum' => $validated['rechnungsdatum'],
+                'art' => $validated['art'] ?? 'nachtraeglich',
+                'q' => $validated['q'] ?? null,
+                'auftragsnr' => (int) ($validated['auftragsnr'] ?? 0) ?: null,
+                'kundennr' => (int) ($validated['kundennr'] ?? 0) ?: null,
+                'accountings' => ($validated['accountings'] ?? '0') === '1' ? '1' : null,
+            ]);
+            session()->put('invoice_classic_return.'.$result['invoiceId'], $returnParams);
+
+            return redirect()->route('fakturierung.mail-prompt', $result['invoiceId'])
+                ->with('status', 'Rechnung '.$result['invoiceNumber'].' wurde erzeugt. Der Auftrag ist im klassischen Rechnungslauf als erledigt markiert.');
+        }
+
         return redirect()->route('rechnungen.show', $result['invoiceId'])
             ->with('status', 'Rechnung '.$result['invoiceNumber'].' wurde transaktionssicher erzeugt.');
+    }
+
+    public function invoiceMailPrompt(Request $request, int $rechnung)
+    {
+        $invoice = DB::connection('sqlsrv_accountings')->table('tblRechnung')->where('intID', $rechnung)->first();
+        abort_unless($invoice, 404);
+
+        $order = DB::connection('sqlsrv_accountings')->table('tblAuftrag')->where('intAufNr', $invoice->intAufNr)->first();
+        $address = $order
+            ? DB::connection('sqlsrv_accountings')->table('tblRechnungsanschrift')->where('intID', $order->intAnschriftID)->first()
+            : null;
+
+        $returnParams = session()->get('invoice_classic_return.'.$rechnung, ['ansicht' => 'classic']);
+
+        return view('classic.fakturierung.mail-prompt', [
+            'invoice' => $invoice,
+            'order' => $order,
+            'address' => $address,
+            'externalDelivery' => (bool) config('invoicing.mail.external_delivery_enabled', false),
+            'forcedRecipient' => trim((string) config('invoicing.mail.force_recipient', '')),
+            'returnUrl' => route('fakturierung.index', $returnParams),
+        ]);
+    }
+
+    public function sendInvoiceMail(Request $request, int $rechnung, InvoiceMailService $mail)
+    {
+        $invoice = DB::connection('sqlsrv_accountings')->table('tblRechnung')->where('intID', $rechnung)->first();
+        abort_unless($invoice, 404);
+
+        try {
+            $result = $mail->send((int) $invoice->intRechNr, (string) $request->attributes->get('ad_username', 'unbekannt'));
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['mail' => $exception->getMessage()]);
+        }
+
+        $returnParams = session()->pull('invoice_classic_return.'.$rechnung, ['ansicht' => 'classic']);
+
+        return redirect()->route('fakturierung.index', $returnParams)
+            ->with('status', 'Rechnung '.$result['invoiceNumber'].' wurde per E-Mail an '.$result['recipient'].' gesendet. Nächster angehak­ter Auftrag kann abgerechnet werden.');
     }
 
     public function saveDocumentEdit(
@@ -538,6 +795,116 @@ class FakturierungController extends Controller
         ]);
     }
 
+    private function classicListKey(string $von, string $bis, string $rechnungsdatum, string $art, bool $accountings, string $q, int $auftragsnr, int $kundennr): string
+    {
+        return sha1(json_encode([$von, $bis, $rechnungsdatum, $art, $accountings, $q, $auftragsnr, $kundennr]));
+    }
+
+    public function wordPreview(
+        Request $request,
+        InvoiceDocumentPreviewService $previewService,
+        InvoiceDocumentEditService $editService,
+        InvoiceWordTemplateService $word,
+        InvoiceOfficePdfService $office,
+    ) {
+        $validated = $request->validate([
+            'auftrag' => ['required', 'integer', 'min:1'],
+            'von' => ['required', 'date'],
+            'bis' => ['required', 'date', 'after_or_equal:von'],
+            'rechnungsdatum' => ['required', 'date'],
+            'accountings' => ['nullable', 'in:0,1'],
+        ]);
+
+        $from = CarbonImmutable::parse($validated['von'])->startOfDay();
+        $to = CarbonImmutable::parse($validated['bis'])->endOfDay();
+        $invoiceDate = CarbonImmutable::parse($validated['rechnungsdatum'])->startOfDay();
+        $document = $previewService->build(
+            (int) $validated['auftrag'],
+            $from,
+            $to,
+            $invoiceDate,
+            ($validated['accountings'] ?? '0') === '1',
+        );
+        if (($document['testRun']['status'] ?? null) !== 'ready' || $document['testRun']['documentRows']->isEmpty()) {
+            return response(
+                'Für diesen Auftrag und Zeitraum gibt es keine neuen Rechnungspositionen. Es wird keine leere Word-Rechnung erzeugt.',
+                422,
+                ['Content-Type' => 'text/plain; charset=UTF-8'],
+            );
+        }
+
+        $document['testRun'] = $editService->apply(
+            $document['testRun'],
+            $editService->get((int) $validated['auftrag']),
+        );
+
+        $number = (int) app(InvoiceNumberSimulationService::class)->simulate($invoiceDate)['next'];
+        $path = $word->build($document, $number, $from, $to, false);
+        $normalized = $office->normalizeDocx($path);
+        $bytes = file_get_contents($normalized);
+        @unlink($path);
+        @unlink($normalized);
+
+        if ($bytes === false || $bytes === '') {
+            abort(500, 'Die Word-Vorschau konnte nicht gelesen werden.');
+        }
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'Content-Disposition' => 'attachment; filename="Rechnung-'.$number.'-Auftrag-'.$validated['auftrag'].'-zur-Korrektur.docx"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    public function uploadCorrectedPdf(Request $request)
+    {
+        $validated = $request->validate([
+            'auftrag' => ['required', 'integer', 'min:1'],
+            'rechnungsdatum' => ['required', 'date'],
+            'pdf' => ['required', 'file', 'mimes:pdf', 'max:20480'],
+        ]);
+
+        $file = $validated['pdf'];
+        $bytes = file_get_contents($file->getRealPath());
+        if ($bytes === false || ! str_starts_with($bytes, '%PDF-')) {
+            return back()->withErrors(['corrected_pdf' => 'Die Datei ist kein lesbares PDF.']);
+        }
+
+        $invoiceDate = CarbonImmutable::parse($validated['rechnungsdatum'])->startOfDay();
+        $expectedNumber = (int) app(InvoiceNumberSimulationService::class)->simulate($invoiceDate)['next'];
+        $dir = storage_path('app/manual-invoice-pdf');
+        if (! is_dir($dir) && ! mkdir($dir, 0775, true) && ! is_dir($dir)) {
+            return back()->withErrors(['corrected_pdf' => 'Temporäres PDF-Verzeichnis konnte nicht angelegt werden.']);
+        }
+
+        $order = (int) $validated['auftrag'];
+        $path = $dir.'/'.sha1($request->session()->getId().'|'.$order).'.pdf';
+        file_put_contents($path, $bytes);
+
+        session()->put('invoice_manual_pdf.'.$order, [
+            'path' => $path,
+            'expected_invoice_number' => $expectedNumber,
+            'original_name' => $file->getClientOriginalName(),
+            'uploaded_at' => now()->toIso8601String(),
+        ]);
+
+        return back()->with('status', 'Korrigierte PDF wurde für diesen Auftrag übernommen.');
+    }
+
+    public function clearCorrectedPdf(Request $request)
+    {
+        $validated = $request->validate([
+            'auftrag' => ['required', 'integer', 'min:1'],
+        ]);
+        $key = 'invoice_manual_pdf.'.(int) $validated['auftrag'];
+        $stored = session()->pull($key);
+        if (is_array($stored) && ! empty($stored['path']) && is_file($stored['path'])) {
+            @unlink($stored['path']);
+        }
+
+        return back()->with('status', 'Korrigierte PDF wurde verworfen; JANUS verwendet wieder die automatische Ausgabe.');
+    }
+
     public function documentPreview(
         Request $request,
         InvoiceDocumentPreviewService $previewService,
@@ -563,6 +930,14 @@ class FakturierungController extends Controller
             $invoiceDate,
             ($validated['accountings'] ?? '0') === '1',
         );
+        if (($document['testRun']['status'] ?? null) !== 'ready' || $document['testRun']['documentRows']->isEmpty()) {
+            return response(
+                'Für diesen Auftrag und Zeitraum gibt es keine neuen Rechnungspositionen. Es wird keine leere PDF-Rechnung erzeugt.',
+                422,
+                ['Content-Type' => 'text/plain; charset=UTF-8'],
+            );
+        }
+
         $document['testRun'] = $editService->apply(
             $document['testRun'],
             $editService->get((int) $validated['auftrag']),

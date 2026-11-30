@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\LegacyDbDate;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -86,10 +87,10 @@ class AccountingBerichtController extends Controller
     private function zusatzinfo(object $row): string
     {
         $parts = [];
-        if ($row->dateAbrechenbarStart && Carbon::parse($row->dateAbrechenbarStart)->format('Y-m-d') !== '1990-01-01')
-            $parts[] = '(dieser Dienst wird seit dem '.Carbon::parse($row->dateAbrechenbarStart)->format('d.m.Y').' in Anspruch genommen)';
-        if ($row->dateAbrechenbarEnde && Carbon::parse($row->dateAbrechenbarEnde)->format('Y-m-d') !== '2019-12-31')
-            $parts[] = '(dieser Dienst wurde bis zum '.Carbon::parse($row->dateAbrechenbarEnde)->format('d.m.Y').' in Anspruch genommen)';
+        if ($row->dateAbrechenbarStart && LegacyDbDate::parse($row->dateAbrechenbarStart)->format('Y-m-d') !== '1990-01-01')
+            $parts[] = '(dieser Dienst wird seit dem '.LegacyDbDate::parse($row->dateAbrechenbarStart)->format('d.m.Y').' in Anspruch genommen)';
+        if ($row->dateAbrechenbarEnde && LegacyDbDate::parse($row->dateAbrechenbarEnde)->format('Y-m-d') !== '2019-12-31')
+            $parts[] = '(dieser Dienst wurde bis zum '.LegacyDbDate::parse($row->dateAbrechenbarEnde)->format('d.m.Y').' in Anspruch genommen)';
         if ((int)$row->intTyp === 3) {
             $s = (int)($row->sumsekunden ?? 0); $h = intdiv($s,3600); $m = intdiv($s%3600,60); $sec = $s%60;
             $parts[] = sprintf('Verbindungszeit: %d:%02d:%02d Stunden (%d Sekunden)', $h,$m,$sec,$s);

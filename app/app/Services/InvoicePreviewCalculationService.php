@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -90,7 +91,7 @@ class InvoicePreviewCalculationService
                     + round($discount * ($taxRate / 100), 8);
 
                 $existing = ($history->get($position->intID) ?? collect())->first(function ($item) use ($date) {
-                    return CarbonImmutable::parse($item->BerechnetZum)->toDateString() === $date->toDateString();
+                    return LegacyDbDate::parse($item->BerechnetZum)->toDateString() === $date->toDateString();
                 });
 
                 $status = $precalculationEnded ? 'precalculation_end' : 'billable';
@@ -161,43 +162,57 @@ class InvoicePreviewCalculationService
         }
 
         if ($staffelTyp === 1) {
-            $row = $db->selectOne('SELECT TOP 1 SUM(aw.decGesamt) AS Gesamt, sp.intMenge, sp.intvkpreis, sg.strAbrechnungseinheit
-                FROM tblAnbindungen an
-                RIGHT JOIN tblAuftragPos p ON an.intAuftragsPos = p.intID
-                LEFT JOIN tblAnbindungAuswertung aw ON an.intID = aw.intAnbindungID
-                INNER JOIN tblStaffelgruppe sg ON p.intStaffelgruppe = sg.intID
-                LEFT JOIN tblStaffelpreise sp ON sg.intID = sp.intStaffelgruppeID
-                WHERE aw.intJahr = ? AND aw.intMonat = ? AND an.boolAbrechenbar <> 0 AND p.intID = ?
-                GROUP BY sp.intMenge, sp.intvkpreis, p.intID, p.intStaffelgruppe, sg.strAbrechnungseinheit
-                HAVING sp.intMenge >= SUM(aw.decGesamt)
-                ORDER BY sp.intMenge', [$date->year, $date->month, $position->intID]);
+            $grammar = $db->getQueryGrammar();
+            $gesamt = $grammar->wrap('aw.decGesamt');
+            $menge = $grammar->wrap('sp.intMenge');
+            $row = $db->table('tblAnbindungen as an')
+                ->rightJoin('tblAuftragPos as p', 'an.intAuftragsPos', '=', 'p.intID')
+                ->leftJoin('tblAnbindungAuswertung as aw', 'an.intID', '=', 'aw.intAnbindungID')
+                ->join('tblStaffelgruppe as sg', 'p.intStaffelgruppe', '=', 'sg.intID')
+                ->leftJoin('tblStaffelpreise as sp', 'sg.intID', '=', 'sp.intStaffelgruppeID')
+                ->where('aw.intJahr', $date->year)
+                ->where('aw.intMonat', $date->month)
+                ->where('an.boolAbrechenbar', true)
+                ->where('p.intID', $position->intID)
+                ->groupBy('sp.intMenge', 'sp.intvkpreis', 'p.intID', 'p.intStaffelgruppe', 'sg.strAbrechnungseinheit')
+                ->havingRaw("{$menge} >= SUM({$gesamt})")
+                ->selectRaw("SUM({$gesamt}) AS gesamt")
+                ->addSelect('sp.intMenge', 'sp.intvkpreis', 'sg.strAbrechnungseinheit')
+                ->orderBy('sp.intMenge')
+                ->first();
             if (!$row) {
                 return ['ok' => false, 'message' => 'Staffel-Accounting fehlt oder es existiert keine passende Preisstufe.'];
             }
             $unit = trim((string) ($row->strAbrechnungseinheit ?? ''));
-            $quantity = (float) $row->Gesamt;
+            $quantity = (float) $row->gesamt;
             $base = round((float) $row->intvkpreis, 2);
             return ['ok' => true, 'quantity' => $quantity, 'quantityLabel' => trim($quantity.' '.$unit), 'unitPrice' => null, 'base' => $base, 'tierLimit' => (int) $row->intMenge];
         }
 
         if ($staffelTyp === 2) {
-            $row = $db->selectOne('SELECT SUM(aw.decGesamt) AS Gesamt, ls.intMengeFrei, ls.floatPreisEinheit, ls.floatBasisPreis, ls.StrAbrechnungseinheit
-                FROM tblAnbindungen an
-                RIGHT JOIN tblAuftragPos p ON an.intAuftragsPos = p.intID
-                LEFT JOIN tblAnbindungAuswertung aw ON an.intID = aw.intAnbindungID
-                INNER JOIN tblLinearStaffel ls ON p.intStaffelgruppe = ls.intID
-                WHERE aw.intMonat = ? AND aw.intJahr = ? AND an.boolAbrechenbar <> 0 AND p.intID = ?
-                GROUP BY ls.intMengeFrei, ls.floatPreisEinheit, p.intID, p.intStaffelgruppe, ls.StrAbrechnungseinheit, ls.floatBasisPreis', [$date->month, $date->year, $position->intID]);
+            $gesamt = $db->getQueryGrammar()->wrap('aw.decGesamt');
+            $row = $db->table('tblAnbindungen as an')
+                ->rightJoin('tblAuftragPos as p', 'an.intAuftragsPos', '=', 'p.intID')
+                ->leftJoin('tblAnbindungAuswertung as aw', 'an.intID', '=', 'aw.intAnbindungID')
+                ->join('tblLinearStaffel as ls', 'p.intStaffelgruppe', '=', 'ls.intID')
+                ->where('aw.intMonat', $date->month)
+                ->where('aw.intJahr', $date->year)
+                ->where('an.boolAbrechenbar', true)
+                ->where('p.intID', $position->intID)
+                ->groupBy('ls.intMengeFrei', 'ls.floatPreisEinheit', 'p.intID', 'p.intStaffelgruppe', 'ls.strAbrechnungseinheit', 'ls.floatBasisPreis')
+                ->selectRaw("SUM({$gesamt}) AS gesamt")
+                ->addSelect('ls.intMengeFrei', 'ls.floatPreisEinheit', 'ls.floatBasisPreis', 'ls.strAbrechnungseinheit')
+                ->first();
             if (!$row) {
                 return ['ok' => false, 'message' => 'Linearstaffel-Accounting fehlt.'];
             }
-            $quantity = (float) $row->Gesamt;
+            $quantity = (float) $row->gesamt;
             $used = (int) round($quantity, 0, PHP_ROUND_HALF_EVEN);
             $free = (int) $row->intMengeFrei;
             $basePrice = (int) round((float) $row->floatBasisPreis, 0, PHP_ROUND_HALF_EVEN);
             $over = $used - $free;
             $base = $over <= 0 ? round($basePrice, 2) : round($over * (float) $row->floatPreisEinheit, 2) + $basePrice;
-            $unit = trim((string) ($row->StrAbrechnungseinheit ?? ''));
+            $unit = trim((string) ($row->strAbrechnungseinheit ?? ''));
             return ['ok' => true, 'quantity' => $quantity, 'quantityLabel' => trim($used.' '.$unit), 'unitPrice' => $over > 0 ? (float) $row->floatPreisEinheit : null, 'base' => $base];
         }
 
@@ -219,25 +234,38 @@ class InvoicePreviewCalculationService
 
     private function valuateRangeTier($db, object $position, CarbonImmutable $date): array
     {
-        $row = $db->selectOne('SELECT SUM(aw.decGesamt) AS Gesamt,
-                bsp.intMengeAb, bsp.intMengeBis, bsp.fGrundgebuehr, bsp.fBereichsGrundgebuehr,
-                bsp.fStueckPreis, bs.strAbrechnungseinheit
-            FROM tblAnbindungen an
-            RIGHT JOIN tblAuftragPos p ON an.intAuftragsPos = p.intID
-            LEFT JOIN tblAnbindungAuswertung aw ON an.intID = aw.intAnbindungID
-            INNER JOIN tblBereichsStaffel bs ON p.intStaffelgruppe = bs.intID
-            LEFT JOIN tblBereichsStaffelPreise bsp ON bs.intID = bsp.intStaffelGruppenID
-            WHERE aw.intJahr = ? AND aw.intMonat = ? AND an.boolAbrechenbar <> 0 AND p.intID = ?
-            GROUP BY bsp.intMengeAb, bsp.intMengeBis, bsp.fGrundgebuehr, bsp.fBereichsGrundgebuehr,
-                bsp.fStueckPreis, p.intID, p.intStaffelgruppe, bs.strAbrechnungseinheit
-            HAVING bsp.intMengeAb <= SUM(aw.decGesamt) AND bsp.intMengeBis >= SUM(aw.decGesamt)
-            ORDER BY bsp.intMengeAb', [$date->year, $date->month, $position->intID]);
+        $grammar = $db->getQueryGrammar();
+        $gesamt = $grammar->wrap('aw.decGesamt');
+        $mengeAb = $grammar->wrap('bsp.intMengeAb');
+        $mengeBis = $grammar->wrap('bsp.intMengeBis');
+
+        $row = $db->table('tblAnbindungen as an')
+            ->rightJoin('tblAuftragPos as p', 'an.intAuftragsPos', '=', 'p.intID')
+            ->leftJoin('tblAnbindungAuswertung as aw', 'an.intID', '=', 'aw.intAnbindungID')
+            ->join('tblBereichsStaffel as bs', 'p.intStaffelgruppe', '=', 'bs.intID')
+            ->leftJoin('tblBereichsStaffelPreise as bsp', 'bs.intID', '=', 'bsp.intStaffelGruppenID')
+            ->where('aw.intJahr', $date->year)
+            ->where('aw.intMonat', $date->month)
+            ->where('an.boolAbrechenbar', true)
+            ->where('p.intID', $position->intID)
+            ->groupBy(
+                'bsp.intMengeAb', 'bsp.intMengeBis', 'bsp.fGrundgebuehr', 'bsp.fBereichsGrundgebuehr',
+                'bsp.fStueckPreis', 'p.intID', 'p.intStaffelgruppe', 'bs.strAbrechnungseinheit'
+            )
+            ->havingRaw("{$mengeAb} <= SUM({$gesamt}) AND {$mengeBis} >= SUM({$gesamt})")
+            ->selectRaw("SUM({$gesamt}) AS gesamt")
+            ->addSelect(
+                'bsp.intMengeAb', 'bsp.intMengeBis', 'bsp.fGrundgebuehr', 'bsp.fBereichsGrundgebuehr',
+                'bsp.fStueckPreis', 'bs.strAbrechnungseinheit'
+            )
+            ->orderBy('bsp.intMengeAb')
+            ->first();
 
         if (!$row) {
             return ['ok' => false, 'message' => 'Bereichsstaffel-Accounting fehlt oder kein passender Bereich vorhanden.'];
         }
 
-        $traffic = (int) round((float) $row->Gesamt, 0, PHP_ROUND_HALF_EVEN);
+        $traffic = (int) round((float) $row->gesamt, 0, PHP_ROUND_HALF_EVEN);
         $included = (int) $row->intMengeAb;
         $singleCount = $traffic - $included;
         $baseFee = (float) $row->fGrundgebuehr;
@@ -289,8 +317,8 @@ class InvoicePreviewCalculationService
             ->where('intAuftragsPos', $position->intID)
             ->where('intTyp', 6)
             ->where('boolAbrechenbar', '<>', 0)
-            ->whereRaw('dateAbrechenbarStart < DATEADD(month, 1, DATEFROMPARTS(?, ?, 1))', [$date->year, $date->month])
-            ->whereRaw('dateAbrechenbarEnde >= DATEFROMPARTS(?, ?, 1)', [$date->year, $date->month])
+            ->whereDate('dateAbrechenbarStart', '<', $monthStart->addMonth()->toDateString())
+            ->whereDate('dateAbrechenbarEnde', '>=', $monthStart->toDateString())
             ->get(['intAnbindungReferenz']);
         if ($bindings->isEmpty()) {
             return ['ok' => true, 'quantity' => 0, 'quantityLabel' => 'Keine Domain in diesem Monat abzurechnen', 'unitPrice' => null, 'base' => 0.0];
@@ -298,13 +326,13 @@ class InvoicePreviewCalculationService
 
         $domainMap = $domainsDb->table('tblDomains')
             ->whereIn('intID', $bindings->pluck('intAnbindungReferenz'))
-            ->get(['intID', 'strDomainklartextname', 'datRegistriertAm'])
+            ->get(['intID', 'strDomainKlartextname', 'datRegistriertAm'])
             ->keyBy('intID');
         if ($domainMap->count() !== $bindings->count()) {
             return ['ok' => false, 'message' => 'Mindestens eine aktive Domain-Anbindung verweist auf keinen vorhandenen Domain-Datensatz.'];
         }
         $domainRows = $bindings->map(fn ($binding) => $domainMap->get($binding->intAnbindungReferenz))
-            ->sortBy(fn ($domain) => trim((string) $domain->strDomainklartextname))
+            ->sortBy(fn ($domain) => trim((string) $domain->strDomainKlartextname))
             ->values();
 
         $setup = [];
@@ -314,8 +342,8 @@ class InvoicePreviewCalculationService
             if (!$domain->datRegistriertAm) {
                 continue;
             }
-            $registered = CarbonImmutable::parse($domain->datRegistriertAm);
-            $name = trim((string) $domain->strDomainklartextname);
+            $registered = LegacyDbDate::parse($domain->datRegistriertAm);
+            $name = trim((string) $domain->strDomainKlartextname);
             $specialCount = max(0, (int) ($condition->intEnthaltenAnzahl ?? 0));
             $specialUnit = (int) ($condition->intEnthaltenEinheit ?? 0);
 
@@ -423,27 +451,32 @@ class InvoicePreviewCalculationService
 
     private function valuateBandwidth($db, object $position, CarbonImmutable $date, int $staffelTyp): array
     {
-        $traffic = $db->selectOne('SELECT SUM(aw.decMBIn) AS mbIn, SUM(aw.decMBOut) AS mbOut
-            FROM tblAnbindungAuswertung aw
-            INNER JOIN tblAnbindungen an ON aw.intAnbindungID = an.intID
-            WHERE an.intAuftragsPos = ? AND aw.intMonat = ? AND aw.intJahr = ?',
-            [$position->intID, $date->month, $date->year]);
+        $grammar = $db->getQueryGrammar();
+        $mbInColumn = $grammar->wrap('aw.decMBin');
+        $mbOutColumn = $grammar->wrap('aw.decMBout');
+        $traffic = $db->table('tblAnbindungAuswertung as aw')
+            ->join('tblAnbindungen as an', 'aw.intAnbindungID', '=', 'an.intID')
+            ->where('an.intAuftragsPos', $position->intID)
+            ->where('aw.intMonat', $date->month)
+            ->where('aw.intJahr', $date->year)
+            ->selectRaw("SUM({$mbInColumn}) AS mbin, SUM({$mbOutColumn}) AS mbout")
+            ->first();
 
-        if (!$traffic || ($traffic->mbIn === null && $traffic->mbOut === null)) {
+        if (!$traffic || ($traffic->mbin === null && $traffic->mbout === null)) {
             return ['ok' => false, 'message' => 'Bandbreiten-Accounting fehlt.'];
         }
 
-        $mbIn = (int) round((float) ($traffic->mbIn ?? 0), 0, PHP_ROUND_HALF_EVEN);
-        $mbOut = (int) round((float) ($traffic->mbOut ?? 0), 0, PHP_ROUND_HALF_EVEN);
+        $mbIn = (int) round((float) ($traffic->mbin ?? 0), 0, PHP_ROUND_HALF_EVEN);
+        $mbOut = (int) round((float) ($traffic->mbout ?? 0), 0, PHP_ROUND_HALF_EVEN);
         $ratedMb = $staffelTyp === 4 ? max($mbIn, $mbOut) : $mbIn + $mbOut;
         $days = $date->daysInMonth;
         $kbit = round((((($ratedMb * 1024) * 8) / $days) / 24) / 60 / 60, 2, PHP_ROUND_HALF_EVEN);
 
         $tier = $db->table('tblBandbreiteStaffelPreise')
             ->where('intStaffelGruppenID', $position->intStaffelgruppe)
-            ->whereRaw('CAST(intMenge AS float) >= CAST(? AS float)', [$kbit])
+            ->where('intMenge', '>=', (int) ceil($kbit))
             ->orderBy('intMenge')
-            ->first(['intMenge', 'fVKPreis']);
+            ->first(['intMenge', 'fVkPreis']);
         if (!$tier) {
             return ['ok' => false, 'message' => 'Für die ermittelte Bandbreite existiert keine passende Preisstufe.'];
         }
@@ -454,7 +487,7 @@ class InvoicePreviewCalculationService
             'quantity' => $kbit,
             'quantityLabel' => $kbit.' kBit/Sek von '.(int) $tier->intMenge.' kBit/Sek · '.$mode,
             'unitPrice' => null,
-            'base' => round((float) $tier->fVKPreis, 2),
+            'base' => round((float) $tier->fVkPreis, 2),
         ];
     }
 
@@ -479,7 +512,7 @@ class InvoicePreviewCalculationService
         $tickSeconds = 60;
         $zones = collect();
         if ($isTimeTariff) {
-            $tariff = $db->table('tblZeitTarife')->where('intID', $position->intStaffelgruppe)
+            $tariff = $db->table('tblZeittarife')->where('intID', $position->intStaffelgruppe)
                 ->first(['intID', 'intFreiSekunden', 'intMindestAbnahmeSekunden', 'intTaktSekunden']);
             if (!$tariff) {
                 return ['ok' => false, 'message' => 'Zeittarif der Auftragsposition fehlt.'];
@@ -497,9 +530,9 @@ class InvoicePreviewCalculationService
         $start = $date->startOfMonth();
         $end = $start->addMonth();
         $connections = $db->table('tblAnbindungenDialinWerte')
-            ->where('intDialinID', $dialin->intID)
-            ->whereRaw('datEnd >= DATEFROMPARTS(?, ?, 1)', [$start->year, $start->month])
-            ->whereRaw('datEnd <= DATEFROMPARTS(?, ?, 1)', [$end->year, $end->month])
+            ->where('IntDialinID', $dialin->intID)
+            ->where('datEnd', '>=', $start->toDateString())
+            ->where('datEnd', '<=', $end->toDateString())
             ->orderBy('datBegin')
             ->get(['datBegin', 'datEnd', 'fNettoPreis', 'strCalledStationNummer', 'intVerbindungsdauerInSec']);
 
@@ -517,8 +550,8 @@ class InvoicePreviewCalculationService
                 $freeSeconds -= $duration;
                 continue;
             }
-            $connStart = CarbonImmutable::parse($connection->datBegin);
-            $connEnd = CarbonImmutable::parse($connection->datEnd);
+            $connStart = LegacyDbDate::parse($connection->datBegin);
+            $connEnd = LegacyDbDate::parse($connection->datEnd);
             if ($connStart->diffInSeconds($connEnd) < $minimumSeconds) {
                 $connEnd = $connStart->addSeconds($minimumSeconds);
             }
@@ -547,8 +580,8 @@ class InvoicePreviewCalculationService
         while ($cursor->lt($end) && $guard++ < 10000) {
             $secondsOfDay = ($cursor->hour * 3600) + ($cursor->minute * 60) + $cursor->second;
             $zone = $zones->first(function ($z) use ($secondsOfDay) {
-                $zs = CarbonImmutable::parse($z->datBeginn);
-                $ze = CarbonImmutable::parse($z->datEnde);
+                $zs = LegacyDbDate::parse($z->datBeginn);
+                $ze = LegacyDbDate::parse($z->datEnde);
                 $startSec = ($zs->hour * 3600) + ($zs->minute * 60) + $zs->second;
                 $endSec = ($ze->hour * 3600) + ($ze->minute * 60) + $ze->second;
                 return $secondsOfDay >= $startSec && $secondsOfDay <= $endSec;
@@ -556,7 +589,7 @@ class InvoicePreviewCalculationService
             if (!$zone) {
                 return null;
             }
-            $zoneEndTime = CarbonImmutable::parse($zone->datEnde);
+            $zoneEndTime = LegacyDbDate::parse($zone->datEnde);
             $zoneEnd = $cursor->setTime($zoneEndTime->hour, $zoneEndTime->minute, $zoneEndTime->second)->addSecond();
             if ($zoneEnd->lte($cursor)) {
                 $zoneEnd = $zoneEnd->addDay();
@@ -585,15 +618,15 @@ class InvoicePreviewCalculationService
 
     private function precalculation($db, object $position, object $order, CarbonImmutable $date, int $staffelTyp, array $valuation): array
     {
-        if (!$position->datVorberechnenBis || CarbonImmutable::parse($position->datVorberechnenBis)->startOfDay()->lt($date->startOfDay())) {
+        if (!$position->datVorberechnenBis || LegacyDbDate::parse($position->datVorberechnenBis)->startOfDay()->lt($date->startOfDay())) {
             return ['ok' => true, 'active' => false, 'ended' => false, 'displayDate' => $date, 'adjustment' => 0.0, 'details' => null];
         }
 
         $displayDate = $date->addMonthNoOverflow();
-        $lastPrecalculationDate = CarbonImmutable::parse($position->datVorberechnenBis)->startOfDay();
+        $lastPrecalculationDate = LegacyDbDate::parse($position->datVorberechnenBis)->startOfDay();
         foreach ([$position->datFakturierBis ?? null, $order->datStorniereAb ?? null] as $limit) {
             if ($limit) {
-                $limitDate = CarbonImmutable::parse($limit)->startOfDay();
+                $limitDate = LegacyDbDate::parse($limit)->startOfDay();
                 if ($limitDate->lt($lastPrecalculationDate)) {
                     $lastPrecalculationDate = $limitDate;
                 }
@@ -673,13 +706,13 @@ class InvoicePreviewCalculationService
 
         $dimension = strtoupper(trim($dimension));
         $interval = max(1, $interval);
-        $original = CarbonImmutable::parse($position->datFakturierAb)->startOfDay();
+        $original = LegacyDbDate::parse($position->datFakturierAb)->startOfDay();
         $current = $original;
         $end = $to->startOfDay();
 
         foreach ([$position->datFakturierBis ?? null, $order->datStorniereAb ?? null] as $limit) {
             if ($limit) {
-                $limitDate = CarbonImmutable::parse($limit)->startOfDay();
+                $limitDate = LegacyDbDate::parse($limit)->startOfDay();
                 if ($limitDate->lt($end)) {
                     $end = $limitDate;
                 }

@@ -1,0 +1,18 @@
+db-webapp.topsnet-ads.tops.net {
+    tls internal
+
+    @recovery {
+        path /notfall-admin /notfall-admin/*
+        remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8
+    }
+    handle @recovery {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    @recovery_denied path /notfall-admin /notfall-admin/*
+    respond @recovery_denied "Forbidden" 403
+
+    handle {
+        reverse_proxy 127.0.0.1:8081
+    }
+}

@@ -5,13 +5,13 @@
 <x-page-help title="Auftragsverwaltung">Hier suchst, prüfst und bearbeitest du Aufträge und Auftragspositionen. Änderungen an Positionen, Intervallen, Preisen oder Abrechnungsarten wirken auf spätere Rechnungen. Vor dem Speichern deshalb Abrechnungsart und Gültigkeit prüfen.</x-page-help>
 <div class="page">
 <div style="text-align:right;margin-bottom:10px"><a href="{{ route('frontend.switch', 'classic') }}">← Zur klassischen Ansicht</a></div>
-<a href="{{ route('dashboard') }}">← Hauptmenü</a><h1>Auftragsverwaltung</h1><div class="card">
+<a href="{{ route('dashboard') }}">← Hauptmenü</a><h1>Auftragsverwaltung</h1><p><a class="button" href="{{ route('auftraege.create') }}">Neuer Auftrag</a></p><div class="card">
 <form class="toolbar" method="get"><input name="q" value="{{ request('q') }}" placeholder="Auftragsnr., Kundennr. oder Beschreibung"><button class="button" type="submit">Suchen</button><a class="button" href="{{ route('auftraege.index') }}">Zurücksetzen</a></form>
 <table><thead><tr><th>Auftrag</th><th>Kunde</th><th>Beschreibung</th><th>Erfasst</th><th>Fakturier ab</th><th>Status</th></tr></thead><tbody>
 @foreach($auftraege as $a)
 <tr><td><a href="{{ route('kunden.auftraege.show',[$a->intKID,$a->intAufNr]) }}"><strong>{{ $a->intAufNr }}</strong></a></td><td>{{ $a->intKID }}<br><span class="muted">{{ $kunden[$a->intKID]->strName ?? '' }}</span></td><td>{{ $a->strBeschreibung }}</td><td>{{ $a->datErfassungsdatum ? date('d.m.Y',strtotime($a->datErfassungsdatum)) : '' }}</td><td>{{ $a->datFakturierAb ? date('d.m.Y',strtotime($a->datFakturierAb)) : '' }}</td><td>
 @if($a->datStorniereAb)
-    Storniert ab {{ date('d.m.Y', strtotime($a->datStorniereAb)) }}
+    Letztes Fakturierungsdatum {{ date('d.m.Y', strtotime($a->datStorniereAb)) }}
 @elseif($a->boolEingefroren)
     Eingefroren
 @else

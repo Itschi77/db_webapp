@@ -2,7 +2,7 @@
 <html lang="de"><head><meta charset="UTF-8"><style>
 @page{margin:25mm 22mm 22mm}body{font-family:DejaVu Sans,sans-serif;font-size:11pt;color:#111}h1{font-size:16pt;margin:28px 0 18px}.sender{font-size:8pt;color:#555;margin-bottom:28px}.right{text-align:right}.amount{font-weight:bold}.box{margin-top:22px;border-top:1px solid #999;padding-top:12px}.preview{position:fixed;top:42%;left:10%;font-size:54pt;color:#ddd;transform:rotate(-30deg);z-index:-1}
 </style></head><body>
-<div class="preview">VORSCHAU</div>
+@if($preview ?? true)<div class="preview">VORSCHAU</div>@endif
 <div class="right"><strong>{{ $seller['seller_name'] }}</strong><br>{{ $seller['seller_street'] }}<br>{{ $seller['seller_postcode'] }} {{ $seller['seller_city'] }}</div>
 <div class="sender">{{ $seller['seller_name'] }} · {{ $seller['seller_street'] }} · {{ $seller['seller_postcode'] }} {{ $seller['seller_city'] }}</div>
 <div>{{ $r->addressName ?: $r->strKundenNameAufRechnung }}<br>@if($r->strZuHaenden)z. Hd. {{ $r->strZuHaenden }}<br>@endif{{ $r->strStrasse }}<br>{{ $r->strPLZ }} {{ $r->strOrt }}</div>

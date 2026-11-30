@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use RuntimeException;
@@ -58,13 +59,13 @@ class InvoiceWordTemplateService
                 'txtEmpfStrasse' => (string) ($address->strStrasse ?? ''),
                 'txtEmpfOrt' => trim((string) ($address->strPLZ ?? '').' '.(string) ($address->strOrt ?? '')),
                 'txtRechnung' => ($isPreview ? 'VORSCHAU – ' : '').(string) ($run['fulfillment']['documentType'] ?? 'Rechnung'),
-                'txtRechnungsnummer' => (string) $invoiceNumber,
+                'txtRechnungsnummer' => $isPreview ? '' : (string) $invoiceNumber,
                 'txtZahlungsbedingung' => (string) ($run['paymentText'] ?: ($run['payment']->strBezeichnung ?? '')),
                 'txtSkonto1' => $this->skontoText($run['skonto'], 1),
                 'txtSkonto2' => $this->skontoText($run['skonto'], 2),
                 'txtSkonto3' => $this->skontoText($run['skonto'], 3),
                 'txtRuecklastschrift' => (($run['fulfillment']['bankDebit'] ?? false) && (float) $run['gross'] > 0)
-                    ? 'Im Fall einer Rücklastschrift ist die volle Summe zuzüglich einer Bearbeitungsgebühr von 13,- € netto auf eines unserer Konten zu überweisen.'
+                    ? "\nIm Fall einer Rücklastschrift ist die volle Summe zuzüglich einer Bearbeitungsgebühr von 13,- € netto auf eines unserer Konten zu überweisen."
                     : '',
             ];
 
@@ -144,7 +145,7 @@ class InvoiceWordTemplateService
                 '__LINE_POSITION__' => (string) ($index + 1),
                 '__LINE_ARTICLE__' => !empty($row->articleNumber) ? '('.trim((string) $row->articleNumber).')' : '',
                 '__LINE_TAX__' => number_format((float) $row->taxRate, 0, ',', '.').'%',
-                '__LINE_DESCRIPTION__' => (string) $row->description,
+                '__LINE_DESCRIPTION__' => $this->normalizeInvoiceDescription((string) $row->description),
                 '__LINE_QUANTITY__' => $this->singleLine((string) ($row->quantityLabel ?: '1')),
                 '__LINE_NET__' => $this->money((float) $row->net),
             ];
@@ -189,6 +190,39 @@ class InvoiceWordTemplateService
         return [$match[0][0], $match[0][1], strlen($match[0][0])];
     }
 
+    private function normalizeInvoiceDescription(string $value): string
+    {
+        $value = str_replace(["\r\n", "\r"], "\n", $value);
+        $lines = explode("\n", $value);
+        $normalized = [];
+        $previousWasBullet = false;
+
+        foreach ($lines as $line) {
+            $line = str_replace("\t", ' ', $line);
+            $line = preg_replace('/[ ]{2,}/u', ' ', $line) ?? $line;
+            $line = rtrim($line);
+
+            if (preg_match('/^\s*•\s*(.*)$/u', $line, $match)) {
+                $line = '• '.trim($match[1]);
+                $previousWasBullet = true;
+                $normalized[] = $line;
+                continue;
+            }
+
+            $trimmed = trim($line);
+            if ($trimmed !== '' && $previousWasBullet && preg_match('/^\p{Ll}/u', $trimmed)) {
+                $normalized[] = "\t".$trimmed;
+                $previousWasBullet = false;
+                continue;
+            }
+
+            $normalized[] = $trimmed === '' ? '' : $trimmed;
+            $previousWasBullet = false;
+        }
+
+        return implode("\n", $normalized);
+    }
+
     private function replaceMultilineToken(string $xml, string $token, string $value): string
     {
         $quoted = preg_quote($token, '~');
@@ -203,6 +237,10 @@ class InvoiceWordTemplateService
                 foreach ($parts as $index => $part) {
                     if ($index > 0) {
                         $rendered .= '<'.$prefix.':br/>';
+                    }
+                    if (str_starts_with($part, "\t")) {
+                        $rendered .= '<'.$prefix.':tab/>';
+                        $part = ltrim($part, "\t");
                     }
                     $rendered .= '<'.$prefix.':t'.$attrs.' xml:space="preserve">'.$this->xmlText($part).'</'.$prefix.':t>';
                 }
@@ -255,7 +293,12 @@ class InvoiceWordTemplateService
         }
 
         $name = trim((string) $address->strName);
+        $name = str_replace(["\r\n", "\r"], "\n", $name);
+        $name = str_replace("\t", '', $name);
+        $name = preg_replace('/\n{2,}/u', "\n", $name) ?? $name;
+
         $attention = trim((string) ($address->strZuHaenden ?? ''));
+        $attention = preg_replace('/\s+/u', ' ', $attention) ?? $attention;
 
         return $attention !== '' ? $name."\n".$attention : $name;
     }
@@ -264,7 +307,7 @@ class InvoiceWordTemplateService
     {
         $number = str_pad((string) $order->intAufNr, 6, '0', STR_PAD_LEFT);
         if (! empty($order->datErfassungsdatum)) {
-            return CarbonImmutable::parse($order->datErfassungsdatum)->format('Ymd').'-'.$number;
+            return LegacyDbDate::parse($order->datErfassungsdatum)->format('Ymd').'-'.$number;
         }
 
         return $number;

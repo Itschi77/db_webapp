@@ -11,12 +11,14 @@ class DomainEintragController extends Controller
     {
         $q=trim((string)$request->query('q',''));
         $c=DB::connection('sqlsrv_domains');
+        $g=$c->getQueryGrammar();
+        $domainExpr="CASE WHEN RTRIM(".$g->wrap('ad.strTyp').")='DOMAIN' THEN RTRIM(".$g->wrap('d.strDomainname').") ELSE RTRIM(".$g->wrap('da.strDomainName').") END";
         $query=$c->table('tblAllgemeineDomain as ad')
             ->leftJoin('tblDomains as d','ad.intDomainID','=','d.intID')
             ->leftJoin('tblDomainAuftrag as da','ad.intDomainID','=','da.intID')
-            ->select('ad.intID','ad.strTyp','ad.intDomainID','d.strDomainKlartextname',
-                DB::raw("CASE WHEN RTRIM(ad.strTyp)='DOMAIN' THEN RTRIM(d.strDomainname) ELSE RTRIM(da.strDomainName) END AS Domainname"))
-            ->orderByRaw("CASE WHEN RTRIM(ad.strTyp)='DOMAIN' THEN RTRIM(d.strDomainname) ELSE RTRIM(da.strDomainName) END");
+            ->select('ad.intID','ad.strTyp','ad.intDomainID','d.strDomainKlartextname')
+            ->selectRaw($domainExpr.' AS '.$g->wrap('Domainname'))
+            ->orderByRaw($domainExpr);
         if($q!=='') $query->where(function($x)use($q){$like='%'.$q.'%';$x->where('d.strDomainname','like',$like)->orWhere('da.strDomainName','like',$like)->orWhere('d.strDomainKlartextname','like',$like);if(ctype_digit($q))$x->orWhere('ad.intID',(int)$q);});
         if(session('frontend_mode','classic')==='modern'){
             $domains=$query->paginate(100)->withQueryString();
@@ -66,8 +68,8 @@ class DomainEintragController extends Controller
 
     private function domain(int $id):object
     {
-        $c=DB::connection('sqlsrv_domains');$r=$c->table('tblAllgemeineDomain as ad')->leftJoin('tblDomains as d','ad.intDomainID','=','d.intID')->leftJoin('tblDomainAuftrag as da','ad.intDomainID','=','da.intID')
-            ->select('ad.intID','ad.strTyp','ad.intDomainID','d.strDomainKlartextname',DB::raw("CASE WHEN RTRIM(ad.strTyp)='DOMAIN' THEN RTRIM(d.strDomainname) ELSE RTRIM(da.strDomainName) END AS Domainname"))->where('ad.intID',$id)->first();abort_unless($r,404);return $r;
+        $c=DB::connection('sqlsrv_domains');$g=$c->getQueryGrammar();$expr="CASE WHEN RTRIM(".$g->wrap('ad.strTyp').")='DOMAIN' THEN RTRIM(".$g->wrap('d.strDomainname').") ELSE RTRIM(".$g->wrap('da.strDomainName').") END";$r=$c->table('tblAllgemeineDomain as ad')->leftJoin('tblDomains as d','ad.intDomainID','=','d.intID')->leftJoin('tblDomainAuftrag as da','ad.intDomainID','=','da.intID')
+            ->select('ad.intID','ad.strTyp','ad.intDomainID','d.strDomainKlartextname')->selectRaw($expr.' AS '.$g->wrap('Domainname'))->where('ad.intID',$id)->first();abort_unless($r,404);return $r;
     }
     private function entries(int $domain){return DB::connection('sqlsrv_domains')->table('tblDomainEintraege')->select('intID','strName','strTyp','intTTL','strAdresse','Datum')->where('intIDAllgemeineDomain',$domain)->orderBy('intID')->get();}
     private function classicForm(int $id,array $ids,int $idx,string $q){$domain=$this->domain($id);$entries=$this->entries($id);$nav=['first'=>$ids[0],'prev'=>$ids[$idx-1]??null,'next'=>$ids[$idx+1]??null,'last'=>$ids[count($ids)-1],'index'=>$idx+1,'total'=>count($ids)];return view('classic.domain-eintraege.form',compact('domain','entries','nav','q'));}

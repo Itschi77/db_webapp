@@ -28,7 +28,7 @@ class BereichsstaffelController extends Controller
     public function store(Request $request)
     {
         $data = $this->groupData($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblBereichsStaffel')->insertGetId($data,'intID');
         return redirect()->route('bereichsstaffeln.edit',$id)->with('status','Bereichsstaffel angelegt.');
     }
@@ -43,7 +43,7 @@ class BereichsstaffelController extends Controller
     public function storePreis(Request $request, int $bereichsstaffel)
     {
         $this->find($bereichsstaffel);
-        $data = $this->priceData($request) + ['intStaffelGruppenID'=>$bereichsstaffel,'rowguid'=>DB::raw('NEWID()')];
+        $data = $this->priceData($request) + ['intStaffelGruppenID'=>$bereichsstaffel,'rowguid'=>(string) \Illuminate\Support\Str::uuid()];
         DB::connection('sqlsrv_accountings')->table('tblBereichsStaffelPreise')->insert($data);
         return redirect()->route('bereichsstaffeln.edit',$bereichsstaffel)->with('status','Bereich angelegt.');
     }

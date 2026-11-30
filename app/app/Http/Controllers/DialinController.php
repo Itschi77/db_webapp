@@ -35,7 +35,7 @@ class DialinController extends Controller
 
     public function store(Request $request)
     {
-        $data=$this->validatedData($request,true);$data['rowguid']=DB::raw('NEWID()');
+        $data=$this->validatedData($request,true);$data['rowguid']=(string) \Illuminate\Support\Str::uuid();
         $id=DB::connection('sqlsrv_accountings')->table('tblAnbindungDialin')->insertGetId($data,'intID');
         return session('frontend_mode','classic')==='modern'?redirect()->route('dialins.edit',$id)->with('status','Dialin angelegt.'):redirect()->route('dialins.index',['rid'=>$id])->with('status','Dialin angelegt.');
     }
@@ -51,7 +51,7 @@ class DialinController extends Controller
     {
         abort_unless(DB::connection('sqlsrv_accountings')->table('tblAnbindungDialin')->where('intID',$dialin)->exists(),404);
         $v=$request->validate(['intEinwahlnummerID'=>['required','integer','min:1'],'datBeginn'=>['required','date'],'datEnde'=>['required','date']]);
-        $v['intDID']=$dialin;$v['rowguid']=DB::raw('NEWID()');
+        $v['intDID']=$dialin;$v['rowguid']=(string) \Illuminate\Support\Str::uuid();
         DB::connection('sqlsrv_accountings')->table('tblAnbindungDialinEinwahlnummern')->insert($v);
         return back()->with('status','Einwahlnummer-Zuordnung angelegt.');
     }

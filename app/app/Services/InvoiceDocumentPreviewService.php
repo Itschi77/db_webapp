@@ -16,8 +16,13 @@ class InvoiceDocumentPreviewService
         bool $withAccountings,
     ): array {
         $db = DB::connection('sqlsrv_accountings');
+        $grammar = $db->getQueryGrammar();
         $latestInvoice = $db->table('tblRechnung')
-            ->selectRaw('intAufNr, MAX(datRechnungsDatum) AS letztesRechnungsdatum')
+            ->selectRaw(
+                $grammar->wrap('intAufNr')
+                .', MAX('.$grammar->wrap('datRechnungsDatum').') AS '
+                .$grammar->wrap('letztesRechnungsdatum')
+            )
             ->groupBy('intAufNr');
 
         $order = $db->table('tblAuftrag as a')

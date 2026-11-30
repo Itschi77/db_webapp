@@ -131,6 +131,7 @@
 
     @if(session('success'))<div style="padding:10px 12px; background:#ecfdf5; border-radius:8px; margin-bottom:12px;">{{ session('success') }}</div>@endif
     @if(session('warning'))<div style="padding:10px 12px; background:#fffbeb; border:1px solid #f59e0b; border-radius:8px; margin-bottom:12px;">{{ session('warning') }}</div>@endif
+    @if(session('vcard_path'))<div style="padding:10px 12px;background:#ecfdf5;border-radius:8px;margin-bottom:12px;display:flex;gap:10px;align-items:center"><span>Gespeichert unter <strong id="vcard-export-path">{{ session('vcard_path') }}</strong></span><button type="button" onclick="copyVcardPath()" style="padding:7px 10px;border:0;border-radius:6px;background:#0369a1;color:white;cursor:pointer">Pfad kopieren</button></div>@endif
 
 <div class="topbar">
     <div style="display:flex; gap:18px;">
@@ -151,6 +152,12 @@
         <a href="{{ route('kunden.rechnungsanschriften.index',$kunde->intID) }}">Rechnungsanschriften</a>
         <a href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a>
         <a href="{{ route('kunden.auftraege.index',$kunde->intID) }}">Aufträge</a>
+        <a href="{{ route('auftraege.create') }}">Neuer Auftrag</a>
+        <a href="{{ route('kunden.auftraege.create',$kunde->intID) }}">Neuer Auftrag für diesen Kunden</a>
+        <form method="post" action="{{ route('kunden.vcard.export',$kunde->intID) }}" style="display:inline;margin:0">
+            @csrf
+            <button type="submit" style="border:0;background:none;padding:0;color:#0369a1;cursor:pointer;font:inherit">Als Visitenkarte exportieren</button>
+        </form>
     </div>
 
     <a href="{{ route('frontend.switch', 'classic') }}">
@@ -242,6 +249,17 @@
      		<div>
         	   {{ $kunde->zahlungsbedingung?->strBezeichnung ?? 'Nicht hinterlegt' }}
     		</div>
+            </div>
+
+            <div class="field">
+                <div class="label">Kundenordner im Intranet</div>
+                <form id="customer-folder-form" method="post" action="{{ route('kunden.folder.update',$kunde->intID) }}" style="display:flex;gap:8px;align-items:center;min-width:0">
+                    @csrf @method('PUT')
+                    <input id="customer-folder-path" name="strIntranetFolderPath" value="{{ $kunde->strIntranetFolderPath }}" placeholder="\\server\freigabe\kundenordner" style="flex:1;min-width:0;padding:8px;border:1px solid #ccd2d8;border-radius:6px">
+                    <button type="submit" class="button">Speichern</button>
+                    <button type="button" class="button" onclick="chooseCustomerFolder()">Auswählen</button>
+                    <button type="button" class="button" onclick="copyCustomerFolderPath()">Pfad kopieren</button>
+                </form>
             </div>
 
         <div class="card full">
@@ -362,5 +380,44 @@
 
 </div>
 
+<script>
+function chooseCustomerFolder(){
+    window.open(@js(route('kunden.folder-picker',$kunde->intID)),'janus-folder-picker','width=900,height=680,resizable=yes,scrollbars=yes');
+}
+function janusFolderSelected(path){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    if(!input) return;
+    input.value=path;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    const form=document.getElementById('customer-folder-form');
+    if(form) form.submit();
+}
+async function copyVcardPath(){
+    const path=(document.getElementById('vcard-export-path')?.textContent||'').trim();
+    if(!path){alert('Kein Visitenkarten-Pfad vorhanden.');return;}
+    try{
+        await navigator.clipboard.writeText(path);
+        alert('Visitenkarten-Pfad wurde kopiert.');
+    }catch(e){
+        const area=document.createElement('textarea');
+        area.value=path;document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();
+        alert('Visitenkarten-Pfad wurde kopiert.');
+    }
+}
+
+async function copyCustomerFolderPath(){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    const path=(input?.value||'').trim();
+    if(!path){alert('Kein Kundenordner hinterlegt.');return;}
+    try{
+        await navigator.clipboard.writeText(path);
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }catch(e){
+        input?.select?.();
+        document.execCommand('copy');
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }
+}
+</script>
 <script src="{{ asset('js/db-window-manager.js') }}"></script></body>
 </html>

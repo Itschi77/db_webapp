@@ -7,3 +7,10 @@ reference/
 /secrets/
 *.log
 .DS_Store
+
+# Local runtime / secrets
+app/.env*
+!app/.env.example
+/backups/
+/run/
+/ssh/

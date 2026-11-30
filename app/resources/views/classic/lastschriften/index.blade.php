@@ -19,7 +19,7 @@
 </form>
 <div class="summary"><strong>{{ $rows->count() }}</strong> offene Lastschrift(en) im Zeitraum · Gesamtsumme der zu buchenden Zahlbeträge: <strong>{{ number_format($summe,2,',','.') }} €</strong></div>
 <div class="table-wrap"><table><thead><tr><th>ID</th><th>Rechnung</th><th>Auftrag</th><th>Kunde</th><th>Fälligkeit</th><th>Zahlungsbed.</th><th class="num">Rechnungsbetrag</th><th class="num">Zahlbetrag</th></tr></thead><tbody>
-@forelse($rows as $r)<tr><td>{{ $r->intID }}</td><td>@if($r->intRechNr)<a href="{{ route('rechnungen.show',$r->intID) }}">{{ $r->intRechNr }}</a>@else<span class="muted">–</span>@endif</td><td>{{ $r->intAufNr }}</td><td>{{ $r->strKundenNameAufRechnung ?: '–' }}</td><td>{{ \Carbon\Carbon::parse($r->datFaelligkeitsDatum)->format('d.m.Y') }}</td><td>{{ $r->intZahlungsbedingungID }}</td><td class="num">{{ number_format((float)$r->fRechnungsbetrag,2,',','.') }} €</td><td class="num"><strong>{{ number_format((float)$r->zahlbetrag,2,',','.') }} €</strong></td></tr>
+@forelse($rows as $r)<tr><td>{{ $r->intID }}</td><td>@if($r->intRechNr)<a href="{{ route('rechnungen.show',$r->intID) }}">{{ $r->intRechNr }}</a>@else<span class="muted">–</span>@endif</td><td>{{ $r->intAufNr }}</td><td>{{ $r->strKundenNameAufRechnung ?: '–' }}</td><td>{{ \App\Support\LegacyDbDate::parse($r->datFaelligkeitsDatum)->format('d.m.Y') }}</td><td>{{ $r->intZahlungsbedingungID }}</td><td class="num">{{ number_format((float)$r->fRechnungsbetrag,2,',','.') }} €</td><td class="num"><strong>{{ number_format((float)$r->zahlbetrag,2,',','.') }} €</strong></td></tr>
 @empty<tr><td colspan="8">Keine offenen Lastschriften im gewählten Zeitraum.</td></tr>@endforelse
 </tbody></table></div>
 @if($rows->isNotEmpty())

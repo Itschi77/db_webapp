@@ -217,10 +217,10 @@ class InvoiceEInvoiceSystemTestService
             ->where(function ($q) {
                 $q->whereNull('a.boolSponsoring')->orWhere('a.boolSponsoring', 0);
             })
-            ->whereRaw('a.datFakturierAb < DATEADD(day, 1, DATEFROMPARTS(?, ?, ?))', [$to->year, $to->month, $to->day])
+            ->whereDate('a.datFakturierAb', '<=', $to->toDateString())
             ->where(function ($q) use ($from) {
                 $q->whereNull('a.datStorniereAb')
-                    ->orWhereRaw('a.datStorniereAb > DATEFROMPARTS(?, ?, ?)', [$from->year, $from->month, $from->day]);
+                    ->orWhereDate('a.datStorniereAb', '>', $from->toDateString());
             });
 
         if ($requireLeitweg) {

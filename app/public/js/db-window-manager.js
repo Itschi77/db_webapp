@@ -1,6 +1,6 @@
 (() => {
     const isHost = window.top === window && location.pathname === '/';
-    const eligiblePath = p => p.startsWith('/admin') || p === '/auftraege' || p.startsWith('/fakturierung') || p.startsWith('/accounting-berichte') || p.startsWith('/anbindungen') || p.startsWith('/netze') || p.startsWith('/ports') || p.startsWith('/dialins') || p.startsWith('/kunden') || p === '/dokumentation' || p === '/handbuch' || p === '/sql-wiki' || p.startsWith('/rechnungen') || p === '/wiedervorlagen' || p === '/fremdaccounting' || p.startsWith('/datev') || p.startsWith('/domainkonditionen') || p.startsWith('/domain-eintraege') || p.startsWith('/domain-zu-kunden') || p.startsWith('/domain-zu-auftragsposition') || p.startsWith('/ipv4-reverse') || p.startsWith('/domain-eintragen') || p.startsWith('/rechnungslauf') || p.startsWith('/produkte') || p.startsWith('/staffelgruppen') || p.startsWith('/sms-zugaenge') || p.startsWith('/linearstaffeln') || p.startsWith('/bandbreitentarife') || p.startsWith('/bereichsstaffeln') || p.startsWith('/zeittarife') || p.startsWith('/branchen-auswertung') || p.startsWith('/rechnungen-ohne-ust') || p.startsWith('/lastschriften');
+    const eligiblePath = p => p === '/auftraege' || p.startsWith('/fakturierung') || p.startsWith('/accounting-berichte') || p.startsWith('/anbindungen') || p.startsWith('/netze') || p.startsWith('/ports') || p.startsWith('/dialins') || p.startsWith('/kunden') || p === '/dokumentation' || p === '/handbuch' || p === '/sql-wiki' || p.startsWith('/rechnungen') || p === '/wiedervorlagen' || p === '/fremdaccounting' || p.startsWith('/datev') || p.startsWith('/domainkonditionen') || p.startsWith('/domain-eintraege') || p.startsWith('/domain-zu-kunden') || p.startsWith('/domain-zu-auftragsposition') || p.startsWith('/ipv4-reverse') || p.startsWith('/domain-eintragen') || p.startsWith('/rechnungslauf') || p.startsWith('/produkte') || p.startsWith('/staffelgruppen') || p.startsWith('/sms-zugaenge') || p.startsWith('/linearstaffeln') || p.startsWith('/bandbreitentarife') || p.startsWith('/bereichsstaffeln') || p.startsWith('/zeittarife') || p.startsWith('/branchen-auswertung') || p.startsWith('/rechnungen-ohne-ust') || p.startsWith('/lastschriften');
     const navWords = /^(←\s*)?(zurück|abbrechen|hauptmenü|aufträge)$/i;
     const sameOriginUrl = href => { try { const u = new URL(href, location.href); return u.origin === location.origin ? u : null; } catch { return null; } };
 
@@ -113,6 +113,9 @@
     readState().forEach(x => {
         try {
             const u = new URL(x.href, location.href);
+            // Datei-Downloads sind keine Arbeitsfenster. Alte gespeicherte Exportfenster
+            // würden sonst als leere iframes wiederhergestellt.
+            if (u.pathname.startsWith('/rechnungslauf') || u.pathname.startsWith('/admin')) return;
             const connection = u.pathname.startsWith('/anbindungen');
             const invoice = u.pathname.startsWith('/fakturierung');
             const dialin = u.pathname.startsWith('/dialins');
@@ -124,5 +127,7 @@
             });
         } catch {}
     });
+    // Entfernt beim Laden auch übersprungene/stale Download-Fenster aus localStorage.
+    saveState();
     interceptLinks();
 })();

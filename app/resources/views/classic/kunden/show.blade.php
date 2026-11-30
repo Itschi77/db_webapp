@@ -181,6 +181,12 @@
     @if(session('warning'))
         <div style="padding:8px; background:#fff4cc; border:1px solid #b99a2e; margin-bottom:10px;">{{ session('warning') }}</div>
     @endif
+    @if(session('vcard_path'))
+        <div style="padding:8px;background:#e7f7e7;border:1px solid #6a9;margin-bottom:10px;display:flex;gap:8px;align-items:center">
+            <span>Gespeichert unter <strong id="vcard-export-path">{{ session('vcard_path') }}</strong></span>
+            <button type="button" class="button" onclick="copyVcardPath()">Pfad kopieren</button>
+        </div>
+    @endif
 
     <div class="topbar">
 
@@ -194,6 +200,38 @@
             Kundenverwaltung
         </strong>
 
+    </div>
+
+    <div class="buttons">
+
+        <a class="button" href="{{ route('kunden.index') }}">
+            Kundenübersicht
+        </a>
+
+        <a class="button" href="{{ route('kunden.create') }}">
+            Neuer Kunde
+        </a>
+
+        <span class="button disabled">
+            Kunde speichern
+        </span>
+
+        <a class="button" href="{{ route('kunden.rechnungsanschriften.index',$kunde->intID) }}">Rechnungsanschriften</a>
+
+        <a class="button" href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a>
+
+        <a class="button" href="{{ route('kunden.auftraege.index',$kunde->intID) }}">Auftragsverwaltung</a>
+        <a class="button" href="{{ route('auftraege.create') }}">Neuer Auftrag</a>
+        <a class="button" href="{{ route('kunden.auftraege.create',$kunde->intID) }}">Neuer Auftrag für diesen Kunden</a>
+
+        <a class="button" href="{{ route('kunden.branchen.edit',$kunde->intID) }}">Branchen</a>
+        <a class="button" href="{{ route('kunden.edit', $kunde->intID) }}">
+            Kunde bearbeiten
+        </a>
+        <form method="post" action="{{ route('kunden.vcard.export',$kunde->intID) }}" style="display:inline">
+            @csrf
+            <button class="button" type="submit">Als Visitenkarte exportieren</button>
+        </form>
     </div>
 
     <div class="section-title">
@@ -342,9 +380,13 @@
 
         <div class="field wide">
             <div>Kundenordner im Intranet:</div>
-            <div class="value">
-                {{ $kunde->strIntranetFolderPath }}
-            </div>
+            <form id="customer-folder-form" method="post" action="{{ route('kunden.folder.update',$kunde->intID) }}" style="display:flex;gap:6px;align-items:center;min-width:0">
+                @csrf @method('PUT')
+                <input id="customer-folder-path" name="strIntranetFolderPath" value="{{ $kunde->strIntranetFolderPath }}" placeholder="\\server\freigabe\kundenordner" style="flex:1;min-width:0;padding:5px 7px;border:1px solid #999;background:white">
+                <button type="submit" class="button">Speichern</button>
+                <button type="button" class="button" onclick="chooseCustomerFolder()">Auswählen</button>
+                <button type="button" class="button" onclick="copyCustomerFolderPath()">Pfad kopieren</button>
+            </form>
         </div>
 
         <div class="field">
@@ -519,32 +561,6 @@
 
     @endif
 
-    <div class="buttons">
-
-        <a class="button" href="{{ route('kunden.index') }}">
-            Kundenübersicht
-        </a>
-
-        <a class="button" href="{{ route('kunden.create') }}">
-            Neuer Kunde
-        </a>
-
-        <span class="button disabled">
-            Kunde speichern
-        </span>
-
-        <a class="button" href="{{ route('kunden.rechnungsanschriften.index',$kunde->intID) }}">Rechnungsanschriften</a>
-
-        <a class="button" href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a>
-
-        <a class="button" href="{{ route('kunden.auftraege.index',$kunde->intID) }}">Auftragsverwaltung</a>
-
-        <a class="button" href="{{ route('kunden.branchen.edit',$kunde->intID) }}">Branchen</a>
-        <a class="button" href="{{ route('kunden.edit', $kunde->intID) }}">
-    	    Kunde bearbeiten
-	</a>
-    </div>
-
     <div class="footer">
 
         <a href="{{ route('dashboard') }}">
@@ -559,5 +575,44 @@
 
 </div>
 
+<script>
+function chooseCustomerFolder(){
+    window.open(@js(route('kunden.folder-picker',$kunde->intID)),'janus-folder-picker','width=900,height=680,resizable=yes,scrollbars=yes');
+}
+function janusFolderSelected(path){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    if(!input) return;
+    input.value=path;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+    const form=document.getElementById('customer-folder-form');
+    if(form) form.submit();
+}
+async function copyVcardPath(){
+    const path=(document.getElementById('vcard-export-path')?.textContent||'').trim();
+    if(!path){alert('Kein Visitenkarten-Pfad vorhanden.');return;}
+    try{
+        await navigator.clipboard.writeText(path);
+        alert('Visitenkarten-Pfad wurde kopiert.');
+    }catch(e){
+        const area=document.createElement('textarea');
+        area.value=path;document.body.appendChild(area);area.select();document.execCommand('copy');area.remove();
+        alert('Visitenkarten-Pfad wurde kopiert.');
+    }
+}
+
+async function copyCustomerFolderPath(){
+    const input=document.getElementById('customer-folder-path') || document.querySelector('[name="strIntranetFolderPath"]');
+    const path=(input?.value||'').trim();
+    if(!path){alert('Kein Kundenordner hinterlegt.');return;}
+    try{
+        await navigator.clipboard.writeText(path);
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }catch(e){
+        input?.select?.();
+        document.execCommand('copy');
+        alert('Kundenordner-Pfad wurde kopiert.');
+    }
+}
+</script>
 <script src="{{ asset('js/db-window-manager.js') }}"></script></body>
 </html>

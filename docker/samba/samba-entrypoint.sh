@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
 
-if [ -z "${SAMBA_PASSWORD:-}" ]; then
-    echo "SAMBA_PASSWORD is not set" >&2
-    exit 1
+mkdir -p /run/samba /var/lib/samba /var/cache/samba
+
+if ! net ads testjoin >/dev/null 2>&1; then
+    echo "Samba ist noch nicht der AD-Domaene beigetreten."
+    echo "Bitte einmalig 'net ads join -U TOPSNET-ADS\\<Admin>' im Container ausfuehren und den Container danach neu starten."
+    exec sleep infinity
 fi
 
-printf '%s\n%s\n' "$SAMBA_PASSWORD" "$SAMBA_PASSWORD" | smbpasswd -s -a rechnungen >/dev/null
-
+winbindd --daemon
 exec smbd --foreground --no-process-group --debug-stdout

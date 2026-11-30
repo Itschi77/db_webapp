@@ -5,6 +5,7 @@ body{font:12px Tahoma,Arial;background:#d4d0c8;margin:0;padding:14px;color:#111}
 <div class="top"><h2>IPv4 Reverse</h2><a href="{{ route('frontend.switch','modern') }}">Zum neuen Frontend wechseln →</a></div>
 <div class="notice"><b>Nur Anzeige.</b> Die historische Access-Maske enthielt keine bestätigte Speicherlogik. Änderungen werden deshalb im Web nicht angeboten. Der in Access gespeicherte Filter <code>intIPbyte3 = 185</code> wird nicht erzwungen.</div>
 <form class="search" method="get"><label>Kundennummer<input name="kunde" value="{{ $customer }}" inputmode="numeric"></label><label>IP-Adresse<input name="ip" value="{{ $ip }}" placeholder="z. B. 212.79.162"></label><button class="button">Suchen</button><a class="button" href="{{ route('ipv4-reverse.index') }}">Filter löschen</a></form>
+<p><a class="button" href="{{ route('dashboard') }}" data-db-inline="1">Schliessen</a></p>
 <table class="tbl"><thead><tr><th>ID</th><th>IPv4-Adresse</th><th>Kundennummer</th></tr></thead><tbody>@forelse($rows as $r)<tr><td>{{ $r->intID }}</td><td>{{ $r->intIPbyte1 }}.{{ $r->intIPbyte2 }}.{{ $r->intIPbyte3 }}.{{ $r->intIPbyte4 }}</td><td>{{ $r->intKundenID }}</td></tr>@empty<tr><td colspan="3">Keine Einträge gefunden.</td></tr>@endforelse</tbody></table>
-<div class="pager">{{ $rows->links() }}</div><p><a class="button" href="{{ route('dashboard') }}" data-db-inline="1">Schliessen</a></p>
+<div class="pager">{{ $rows->links() }}</div>
 </div><script src="{{ asset('js/db-window-manager.js') }}"></script></body></html>

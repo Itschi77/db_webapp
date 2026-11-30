@@ -14,7 +14,7 @@ class WiedervorlageController extends Controller
             ->whereExists(function ($q) {
                 $q->selectRaw('1')->from('tblAuftragPos as p')
                   ->whereColumn('p.intAufNr','a.intAufNr')
-                  ->whereRaw('CAST(p.txtInfo AS nvarchar(max)) LIKE ?', ['WV']);
+                  ->whereRaw(DB::connection('sqlsrv_accountings')->getDriverName() === 'pgsql' ? 'CAST(p."txtInfo" AS text) LIKE ?' : 'CAST(p.txtInfo AS nvarchar(max)) LIKE ?', ['WV']);
             })
             ->select('a.intAufNr','a.intKID','a.strBeschreibung','a.datErfassungsdatum','a.datFakturierAb','a.boolEingefroren');
 

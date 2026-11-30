@@ -86,12 +86,20 @@ class DomainOrderAssignmentController extends Controller
             ->select('p.intID')->first();
         if(!$position) throw ValidationException::withMessages(['position_id'=>'Die gewählte Auftragsposition gehört nicht zum Domain-Kunden oder ist keine Domain-Konditionsposition.']);
 
-        $registered=$domain->datRegistriertAm ? date('Y-m-d\TH:i:s',strtotime($domain->datRegistriertAm)) : date('Y-m-d\TH:i:s');
-        $row=$accounting->selectOne("INSERT INTO dbo.tblAnbindungen (intKID,intTyp,intAnbindungReferenz,boolAbrechenbar,dateAbrechenbarStart,dateAbrechenbarEnde,strKopieRechnungsinfo,intAuftragsPos,rowguid) OUTPUT INSERTED.intID AS intID VALUES (NULL,6,?,1,CONVERT(datetime,?,126),DATEFROMPARTS(2029,12,31),?,?,?)",[
-            (int)$domain->intID,$registered,trim((string)$domain->strDomainname),(int)$position->intID,(string)Str::uuid()
-        ]);
+        $registered=$domain->datRegistriertAm ? date('Y-m-d H:i:s',strtotime($domain->datRegistriertAm)) : date('Y-m-d H:i:s');
+        $anbindungId=(int)$accounting->table('tblAnbindungen')->insertGetId([
+            'intKID'=>null,
+            'intTyp'=>6,
+            'intAnbindungReferenz'=>(int)$domain->intID,
+            'boolAbrechenbar'=>1,
+            'dateAbrechenbarStart'=>$registered,
+            'dateAbrechenbarEnde'=>'2029-12-31',
+            'strKopieRechnungsinfo'=>trim((string)$domain->strDomainname),
+            'intAuftragsPos'=>(int)$position->intID,
+            'rowguid'=>(string)Str::uuid(),
+        ], 'intID');
 
         return redirect()->route('domain-order.index',['domain_id'=>(int)$domain->intID])
-            ->with('status','Domain wurde der Auftragsposition zugeordnet. Anbindung '.$row->intID.' wurde angelegt.');
+            ->with('status','Domain wurde der Auftragsposition zugeordnet. Anbindung '.$anbindungId.' wurde angelegt.');
     }
 }

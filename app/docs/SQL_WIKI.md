@@ -1,8 +1,103 @@
 # SQL-Statement-Wiki – tops.net Buchhaltung
 
-Stand: 17.09.2026
+Stand: 20.09.2026
 
 Dieses Wiki sammelt die im Zuge der Access-Migration bestätigten SQL-Abfragen und administrativen SQL-Statements. Zu jedem Statement steht kurz dabei, wofür es verwendet wird. Zugangsdaten, Kennwörter und andere Secrets werden hier ausdrücklich nicht dokumentiert.
+
+## SQL Server 2019: Compatibility Level 150
+
+Am 19.09.2026 wurden die drei produktionsnah genutzten Datenbanken auf dem Testserver auf SQL Server 2019 Compatibility Level **150** angehoben:
+
+- `accountings`: 150
+- `domains`: 150
+- `topsnetdb_safe`: 150
+
+### Warum die Umstellung sinnvoll ist
+
+Compatibility Level 150 erlaubt SQL Server 2019, seine für diese Version vorgesehenen Optimizer- und Engine-Verhaltensweisen zu verwenden. Vorher liefen die Datenbanken trotz SQL Server 2019 noch mit älterem Kompatibilitätsverhalten.
+
+Praktische Vorteile:
+
+- modernere Ausführungspläne für Abfragen
+- verbesserte Kardinalitätsschätzung und dadurch potenziell bessere Join-, Sortier- und Indexentscheidungen
+- Nutzung neuerer, an höhere Compatibility Levels gekoppelter Optimizer-Funktionen
+- bessere Grundlage für Performance-Tuning auf SQL Server 2019
+- weniger technische Altlast bei der Ablösung des alten Access-/SQL-Server-2008-Umfelds
+
+Wichtig: Ein höheres Compatibility Level macht nicht automatisch jede Abfrage schneller. Einzelne Queries können einen anderen Ausführungsplan erhalten und müssen deshalb nach der Umstellung getestet werden.
+
+### Nachkontrolle
+
+Nach der Umstellung wurden die Compatibility Levels über `sys.databases` kontrolliert. Zusätzlich wurden produktive Read-only-Abfragen aus Laravel gegen alle drei Datenbanken sowie DATEV-nahe Joins geprüft. Die automatisierte Laravel-Testsuite lief mit **17 Tests / 71 Assertions** vollständig ohne Fehler durch. Für die geprüften Funktionen wurde keine Regression festgestellt.
+
+### Kontrolle per SQL
+
+```sql
+SELECT name, compatibility_level
+FROM sys.databases
+WHERE name IN ('accountings', 'domains', 'topsnetdb_safe');
+```
+
+Erwarteter Stand:
+
+```text
+accountings      150
+domains          150
+topsnetdb_safe   150
+```
+
+### Umstellung einer Datenbank
+
+```sql
+ALTER DATABASE [Datenbankname]
+SET COMPATIBILITY_LEVEL = 150;
+```
+
+Die Umstellung erfordert ausreichende SQL-Server-Berechtigungen. Der Webapp-Benutzer `janus_connect` besitzt diese administrativen Rechte bewusst nicht.
+
+## Kundenverwaltung: Leserecht auf Branchen-Lookup
+
+Beim Öffnen einer Kundendetailseite lädt `KundeController@show` die Branchenzuordnungen aus `tblKundenBranchen` und die Bezeichnungen aus `tblBranchen`. Für `janus_connect` war `SELECT` auf `tblKundenBranchen` vorhanden, auf `tblBranchen` jedoch nicht. Dadurch entstand beim Aufruf von `/kunden/{id}` ein SQLSTATE-42000-Fehler.
+
+Erforderliches Minimalrecht:
+
+```sql
+USE [topsnetdb_safe];
+GO
+GRANT SELECT ON OBJECT::dbo.tblBranchen TO [janus_connect];
+GO
+```
+
+Die Anwendung besitzt zusätzlich einen Fallback: Fehlt das Lookup-Recht, darf die Kundenseite nicht mehr mit HTTP 500 abbrechen. Vorhandene Branchencodes werden dann ohne Bezeichnung angezeigt und der Fehler wird protokolliert.
+
+## Testsystem: Datenbankweite Lese-/Schreibrechte
+
+Für den CARDEA-Teststand wurde `janus_connect` am 23.09.2026 auf allen drei Testdatenbanken vollständig für fachliche Datenzugriffe freigegeben:
+
+```sql
+USE [accountings];
+GO
+ALTER ROLE [db_datareader] ADD MEMBER [janus_connect];
+ALTER ROLE [db_datawriter] ADD MEMBER [janus_connect];
+GRANT EXECUTE TO [janus_connect];
+GO
+
+USE [domains];
+GO
+ALTER ROLE [db_datareader] ADD MEMBER [janus_connect];
+ALTER ROLE [db_datawriter] ADD MEMBER [janus_connect];
+GRANT EXECUTE TO [janus_connect];
+GO
+
+USE [topsnetdb_safe];
+GO
+ALTER ROLE [db_datareader] ADD MEMBER [janus_connect];
+ALTER ROLE [db_datawriter] ADD MEMBER [janus_connect];
+GRANT EXECUTE TO [janus_connect];
+GO
+```
+
+Verifiziert wurde je Datenbank `IS_ROLEMEMBER(db_datareader)=1`, `IS_ROLEMEMBER(db_datawriter)=1` und Datenbank-`EXECUTE=1`. MIDAS gehört ausdrücklich nicht zu dieser Freigabe und bleibt read-only.
 
 ## 1. Offene Rechnungen
 
@@ -707,6 +802,56 @@ Die vollständige Bestandsaufnahme vom 18.09.2026 enthält 211 Procedures: 109 i
 
 Für den Rechnungslauf sind insbesondere `spCheckAufAbrechnungsStart`, `spCheckAufAktuelleAccountings`, `CalcAnbindungAuswertungByJahrAndMonat`, `CalcAnbindungAuswertungByJahrAndMonatONEanbindung`, `UpdateAnbindungenRechnungsinfo`, `UpdateJahresUmsatzProKunde`, `GetMaxMahnstufeFuerKID` und `GetOffeneRechnungenForKID` relevant. Die Webapp ruft die beiden alten Prüf-Procedures nicht auf, da diese E-Mails versenden und temporäre Tabellen anlegen. Sie bildet deren aktive Kontrollen stattdessen mit reinen `SELECT`-Abfragen nach.
 
+### PostgreSQL-Portierungsentscheidung für `accountings` (08.10.2026)
+
+Nach Ausschluss der SQL-Diagramm-/Legacy-Procedures verbleiben 66 fachliche MSSQL-Procedures in `accountings`. Alle 66 Namen wurden vollständig gegen den echten JANUS-Anwendungscode unter `/srv/dbapp` geprüft; `docs`, `vendor`, `node_modules`, `.git` und Logs waren vom Laufzeittest ausgeschlossen. Ergebnis: **0 direkte Procedure-Aufrufe durch JANUS**. Die Procedures werden deshalb nicht pauschal nach PostgreSQL portiert.
+
+Die beiden aktiven Triggerketten `TRG_UpdateVerbindungsDauer -> UpdateVerbindungsDauer` und `TRG_UpdateVerbindungsDauerAndere -> UpdateVerbindungsDauerAndere` wurden stattdessen PostgreSQL-gerecht als `BEFORE INSERT`-Trigger implementiert. Sie setzen `intverbindungsdauerinsec` direkt aus Start- und Endzeit je neuer Zeile. Funktionstests ergaben 330 beziehungsweise 135 Sekunden und wurden danach per `ROLLBACK` verworfen.
+
+Die MSSQL-Scalar-Function `GetRechnungsbetragFuerJetzt` wurde als `dbo.getrechnungsbetragfuerjetzt(integer, timestamptz)` portiert. Ein Realtest mit Rechnung `148888` lieferte am Skontostichtag 11,43 € und am Folgetag korrekt 11,78 €. Die Funktionen `getUTCDateTime` und `TimeSQLtoUnixEpoch` werden nicht portiert, weil weder andere MSSQL-Module noch der JANUS-Code sie aufrufen.
+
+Die einzige fachliche View `dbo.tblAuftragDomainsHakenFehlen` wurde nach PostgreSQL übertragen. Der direkte Vergleich ergab auf MSSQL und PostgreSQL jeweils genau einen Treffer.
+
+Für die 188 fachlichen MSSQL-Default-Constraints wurden typgerechte PostgreSQL-Defaults gesetzt. Zusammen mit 73 Sequence-Defaults sind im Ziel exakt **261 Defaults** vorhanden. Der abschließende Strukturvergleich bestätigte 82 Tabellen, 1 View, 71 Primärschlüssel, 2 aktive Fremdschlüssel, 194 Indizes und 2 Trigger. Von insgesamt 11 MSSQL-FKs sind nur `FK_Mahnung` und `FK_Rechnung` aktiv; die übrigen 9 sind `is_disabled = 1`, `is_not_trusted = 1` und `is_not_for_replication = 1`. Der beim ersten Import zusätzlich erzeugte PostgreSQL-FK `fk_tbldomains_tbldomainregistraturen` wurde daher am 08.10.2026 entfernt. Der anschließende Data-only-Refresh wurde mit 287.204.983 Datensätzen und 36,4 GB in 2:33:58.867 erfolgreich wiederholt. Dafür wird pgloader mit einer separaten FreeTDS-Konfiguration (`client charset = UTF-8`) gestartet, weil die Metadatenabfrage ohne diese Einstellung an Umlauten in historischen Spaltennamen scheiterte. `tblPort` wird weiterhin separat per Python importiert und anschließend validiert. Die Details und der vollständige Migrations-/Validierungsstand einschließlich Row-Counts stehen in `JANUS_DB.md`.
+
+### PostgreSQL-Portierungsentscheidung für `topsnetdb_safe` (09.10.2026)
+
+Die aktuelle fachliche Bestandsaufnahme ergab 19 Tabellen mit 167.089 Datensätzen, 17 fachliche Primärschlüssel, 5 Fremdschlüssel, 36 Indizes, 32 fachliche MSSQL-Default-Constraints, keine Views und keine Trigger. Die Tabellen `Bild` und `mdb_tblArbeitszeit` besitzen bereits im MSSQL-Quellsystem keinen fachlichen Primärschlüssel; sie bleiben deshalb auch in PostgreSQL bewusst ohne PK.
+
+Alle 5 Fremdschlüssel gehören zu `tblBestellungen`. Sie sind im MSSQL-System aktiv (`is_disabled = 0`), aber nicht vertrauenswürdig (`is_not_trusted = 1`). PostgreSQL bildet diesen Zustand mit `NOT VALID` nach; der validierte Zielzustand enthält daher 5 FKs mit `convalidated = false`.
+
+Von den 32 fachlichen MSSQL-Defaults werden 31 als wirksame PostgreSQL-Defaults geführt. `strTitel DEFAULT NULL` erzeugt keinen zählbaren PostgreSQL-Default. Zusammen mit 15 Sequence-/Identity-Defaults ergibt sich der bestätigte Zielwert von 46 Defaults. `newid()` wird als `gen_random_uuid()` abgebildet; Bit-/Integer-Defaults werden anhand des tatsächlichen Zieltyps gesetzt.
+
+Die einzige Funktion `fn_diagramobjects` und 7 Diagramm-Procedures sind reine SQL-Server-Diagrammobjekte und werden nicht portiert. Von den übrigen 24 fachlichen Stored Procedures wird keine direkt im JANUS-Anwendungscode unter `/srv/dbapp` aufgerufen; auch hier erfolgt deshalb kein pauschaler 1:1-Port.
+
+Der reproduzierbare Data-only-Refresh wurde am 09.10.2026 mit 167.089 Datensätzen / 21,1 MB in rund 4,3 Sekunden ohne Fehler validiert. Der Wrapper stellt anschließend die 5 FKs erneut als `NOT VALID` her und prüft hart auf 19 Tabellen, 17 PKs, 5 FKs, 36 Indizes, 46 Defaults, 0 Trigger und 167.089 Gesamtzeilen.
+
+### JANUS PostgreSQL-Kompatibilitätsschicht (09.10.2026)
+
+Für den parallelen JANUS-Betrieb gegen MSSQL und PostgreSQL werden die vorhandenen historischen `sqlsrv_*`-Connection-Namen als logische Slots beibehalten. Physische PostgreSQL-Verbindungen stehen parallel als `pgsql_accountings`, `pgsql_domains` und `pgsql_topsnetdb_safe` bereit; die aktuelle MSSQL-Konfiguration wird zusätzlich als `mssql_accountings`, `mssql_domains` und `mssql_topsnetdb_safe` gespiegelt. Die Umschaltung erfolgt zentral über `JANUS_DB_BACKEND_ACCOUNTINGS`, `JANUS_DB_BACKEND_DOMAINS` und `JANUS_DB_BACKEND_TOPSNETDB_SAFE`; Default bleibt `sqlserver`.
+
+PostgreSQL nutzt zusätzlich das Schema `janus_compat`. Der Befehl
+
+```bash
+php artisan db:postgres-compat
+```
+
+liest die echten MSSQL-Tabellen-/Spaltennamen aus `INFORMATION_SCHEMA`, gleicht sie gegen die PostgreSQL-Basistabellen im Schema `dbo` ab und erzeugt einfache Compatibility-Views mit der originalen MSSQL-Schreibweise. Dadurch bleiben Query-Builder-Aufrufe wie `table('tblKunde')` oder `where('intID', ...)` ohne massenhafte Codeänderungen lauffähig. Die PostgreSQL-Verbindungen verwenden `search_path=janus_compat,dbo`.
+
+Der bestätigte Aufbau ergab 82 Views / 705 Spalten für `accountings`, 32 / 226 für `domains` und 19 / 204 für `topsnetdb_safe`. Mit
+
+```bash
+php artisan db:postgres-parity
+```
+
+werden ausgewählte kritische Tabellen read-only zwischen den physischen MSSQL- und PostgreSQL-Verbindungen verglichen. Der Lauf vom 09.10.2026 war vollständig identisch. Beispielwerte: `tblAuftrag=3309`, `tblAuftragPos=19710`, `tblRechnung=73994`, `tblAnbindungen=7645`, `tblPort=811`, `tblDomains=1066`, `tblDomainEintraege=14521`, `tblKunde=1437`, `tblArbeitszeit=161251`.
+
+Die zunächst noch vorhandenen T-SQL-Ausdrücke wurden am 09.10.2026 aus den fachlichen Laufzeitpfaden entfernt. `DATEFROMPARTS`, `DATEADD`, `GETDATE()`, `ISNULL`, `CONVERT(NVARCHAR...)`, `OUTPUT INSERTED` und `UPDLOCK/HOLDLOCK` wurden durch Query Builder, `whereDate`, `COALESCE`, `insertGetId` beziehungsweise `lockForUpdate` ersetzt. `SELECT TOP` verbleibt nur im bewusst SQL-Server-spezifischen `SqlServerBackupService`; dieser verwendet ausschließlich die physischen `mssql_*`-Verbindungen und wird beim PostgreSQL-Anwendungsbackend nicht umgeroutet.
+
+Bei der Parallelprüfung wurde außerdem die pgloader-Abbildung von SQL-Server-`datetime`/`smalldatetime` auf PostgreSQL-`timestamptz` als semantische Abweichung identifiziert. Da die Altwerte zeitzonenlose Wall-Clock-Zeiten darstellen, normalisiert JANUS eingelesene DB-Zeitwerte zentral mit `App\Support\LegacyDbDate`, sodass ein Offset wie `+01/+02` keine unerwünschte Stundenverschiebung in Berechnungsterminen erzeugt. Drei Unit-Tests sichern diese Regel ab.
+
+Der vollständige Rechnungs-Konsistenzlauf wurde anschließend mit CARDEA/MSSQL und mit allen drei JANUS-Fachdatenbanken auf PostgreSQL ausgeführt. Ergebnis: **40 zu 40 Auffälligkeiten, exakt identische Einträge und Reihenfolge**. Das Mahnwesen lieferte ebenfalls identische Kennzahlen (387 offen, 370 überfällig, 13 strittig, 13 Wiedervorlagen). Die Laravel-Suite bestand danach 26 Tests / 105 Assertions.
+
 ### Zusätzliche Leserechte für Accounting-Zustandsprüfung
 
 Die tägliche Prüfung benötigt zusätzlich folgende eng begrenzten Rechte:
@@ -804,7 +949,7 @@ Am 19.09.2026 wurde ein manueller `domains`-Test erfolgreich direkt nach CARDEA 
 
 Der read-only Auftragstestlauf liest `boolPapierrechnung`, `boolEmailRechnung`, `boolLastschriftErzeugen`, `boolDauerlastschrift` und `datStorniereAb` aus `tblAuftrag`; E-Mail, IBAN/BIC, Kontoinhaber, Kundenreferenz, `boolSEPA` und `boolErstlastschrift` stammen aus `tblRechnungsanschrift`. Die Zahlungsbedingung liefert Bankeinzug und Fälligkeit. Daraus werden Versandweg, Dokumentart und die SEPA-Sequenz `FRST`, `RCUR`, `FNAL` oder `OOFF` simuliert. Es erfolgt noch kein Versand, keine XML-Erzeugung und kein Update von `datVersendeDatum`.
 
-Der Altcode setzte `boolSEPA` nach dem Lesen temporär immer auf wahr und schrieb `datVersendeDatum` bereits bei der Rechnungserzeugung. Diese beiden unsicheren Verhaltensweisen werden nicht übernommen: Ohne SEPA-Freigabe wird blockiert, und ein Versanddatum darf erst nach einer tatsächlich ausgeführten Versandaktion gesetzt werden.
+Der Altcode setzte `boolSEPA` nach dem Lesen temporär immer auf wahr und schrieb `datVersendeDatum` bereits bei der Rechnungserzeugung. Die SEPA-Abweichung wird weiterhin bewusst nicht übernommen: Ohne SEPA-Freigabe wird blockiert. Die Datumslogik wurde dagegen nach erneuter Prüfung am 27.09.2026 an das Alttool angeglichen: `datVersendeDatum = Today`; `datFaelligkeitsDatum = Today + intAnzahlTage`; auch `datSkonto1Bis` bis `datSkonto3Bis` werden aus `Today + Skontotage` berechnet.
 
 ### Historischer Paritätsvergleich
 
@@ -967,7 +1112,124 @@ FROM domains.dbo.tblDomains;
 
 Ergänzend sind pro zentraler Tabelle `MIN`/`MAX` der Primärschlüssel und fachlich relevanter Datumsfelder zu protokollieren. Stimmen reine Zählwerte überein, ersetzt das noch keinen Anwendungstest.
 
-### 3. Benutzer und Login-Mapping auf Cardea
+### 3. Live-Abzug auf CARDEA-Testserver wiederherstellen
+
+Für einen neuen Stand vom Liveserver werden die bestehenden Testdatenbanken bewusst vollständig ersetzt. Vorher muss eine Rückfallmöglichkeit für den bisherigen Teststand vorhanden sein. Die Backup-Dateien liegen bei manuellen Übernahmen aktuell direkt unter `C:\`. Die konkreten Dateinamen sind vor jedem Restore einzusetzen und **nicht zu raten**.
+
+Zuerst die logischen Dateinamen des jeweiligen Backups kontrollieren:
+
+```sql
+RESTORE FILELISTONLY FROM DISK = N'C:\<ACCOUNTINGS_BACKUP>.bak';
+RESTORE FILELISTONLY FROM DISK = N'C:\<DOMAINS_BACKUP>.bak';
+RESTORE FILELISTONLY FROM DISK = N'C:\<TOPSNETDB_SAFE_BACKUP>.bak';
+```
+
+Bestätigter Stand der logischen Namen:
+
+| Datenbank | Daten-LogicalName | Log-LogicalName |
+| --- | --- | --- |
+| accountings | `accountings_Daten` | `accountings_Protokoll` |
+| domains | `Domains_Data` | `Domains_Log` |
+| topsnetdb_safe | `topsnetdb_safe_Daten` | `topsnetdb_safe_Protokoll` |
+
+Restore `accountings`:
+
+```sql
+USE master;
+GO
+
+ALTER DATABASE [accountings]
+SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+GO
+
+RESTORE DATABASE [accountings]
+FROM DISK = N'C:\<ACCOUNTINGS_BACKUP>.bak'
+WITH
+    MOVE N'accountings_Daten'
+        TO N'E:\Datenbanken\accountings\accountings.mdf',
+    MOVE N'accountings_Protokoll'
+        TO N'E:\Datenbanken\accountings\accountings_log.ldf',
+    REPLACE,
+    RECOVERY,
+    STATS = 10;
+GO
+
+ALTER DATABASE [accountings] SET MULTI_USER;
+GO
+```
+
+Restore `domains`:
+
+```sql
+USE master;
+GO
+
+ALTER DATABASE [domains]
+SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+GO
+
+RESTORE DATABASE [domains]
+FROM DISK = N'C:\<DOMAINS_BACKUP>.bak'
+WITH
+    MOVE N'Domains_Data'
+        TO N'E:\Datenbanken\domains\domains.mdf',
+    MOVE N'Domains_Log'
+        TO N'E:\Datenbanken\domains\domains_log.ldf',
+    REPLACE,
+    RECOVERY,
+    STATS = 10;
+GO
+
+ALTER DATABASE [domains] SET MULTI_USER;
+GO
+```
+
+Restore `topsnetdb_safe`:
+
+```sql
+USE master;
+GO
+
+ALTER DATABASE [topsnetdb_safe]
+SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
+GO
+
+RESTORE DATABASE [topsnetdb_safe]
+FROM DISK = N'C:\<TOPSNETDB_SAFE_BACKUP>.bak'
+WITH
+    MOVE N'topsnetdb_safe_Daten'
+        TO N'E:\Datenbanken\topsnetdb_safe\topsnetdb_safe.mdf',
+    MOVE N'topsnetdb_safe_Protokoll'
+        TO N'E:\Datenbanken\topsnetdb_safe\topsnetdb_safe_log.ldf',
+    REPLACE,
+    RECOVERY,
+    STATS = 10;
+GO
+
+ALTER DATABASE [topsnetdb_safe] SET MULTI_USER;
+GO
+```
+
+`WITH REPLACE` überschreibt die bestehenden Testdatenbanken vollständig. Es ersetzt ausschließlich die SQL-Datenbanken; Laravel-Code, Docker, Caddy, Git und andere JANUS-Dateien bleiben davon unberührt.
+
+Nach jedem Restore Compatibility Level und Status kontrollieren und auf dem Testserver wieder auf Level 150 setzen:
+
+```sql
+SELECT name, state_desc, compatibility_level
+FROM sys.databases
+WHERE name IN (N'accountings', N'domains', N'topsnetdb_safe')
+ORDER BY name;
+GO
+
+ALTER DATABASE [accountings] SET COMPATIBILITY_LEVEL = 150;
+ALTER DATABASE [domains] SET COMPATIBILITY_LEVEL = 150;
+ALTER DATABASE [topsnetdb_safe] SET COMPATIBILITY_LEVEL = 150;
+GO
+```
+
+Anschließend zwingend die Benutzer-/Login-Zuordnung von `janus_connect`, die dokumentierten Berechtigungen, `DBCC CHECKDB`, Referenzzählungen und die JANUS-Verbindungstests durchführen. Ein erfolgreicher Restore allein ist noch keine fachliche Freigabe.
+
+### 4. Benutzer und Login-Mapping auf Cardea
 
 Der Server-Login muss auf Cardea bereits kontrolliert angelegt sein. Kennwörter werden weder im Skript noch in Git dokumentiert. Nach jedem Restore:
 
@@ -1005,7 +1267,28 @@ ORDER BY dp.name;
 
 Die dokumentierten Minimalrechte von `janus_connect` sind anschließend stichprobenartig mit `HAS_PERMS_BY_NAME` beziehungsweise über `sys.database_permissions` zu kontrollieren. Ein Restore darf nicht zum Anlass genommen werden, pauschal `db_owner` zu vergeben.
 
-### 4. Konsistenzprüfung auf Cardea
+#### Verifizierter Rechtecheck nach Refresh 07.10.2026
+
+Nach dem Live-Daten-Refresh wurden die drei Verbindungen aus JANUS selbst als `janus_connect` geprüft. Dabei wurden Server-Login und Datenbankbenutzer in allen drei Datenbanken als `janus_connect` bestätigt.
+
+Je Datenbank ergab die effektive Prüfung:
+
+- `IS_ROLEMEMBER('db_datareader') = 1`
+- `IS_ROLEMEMBER('db_datawriter') = 1`
+- `HAS_PERMS_BY_NAME(NULL, 'DATABASE', 'EXECUTE') = 1`
+- `HAS_PERMS_BY_NAME(NULL, 'DATABASE', 'BACKUP DATABASE') = 1`
+
+Zusätzlich wurden die fachlich dokumentierten Tabellenrechte objektweise als aktueller JANUS-Benutzer geprüft. Alle erwarteten Objekte waren vorhanden und alle jeweils benötigten Operationen lieferten `1`.
+
+Geprüfter Kernumfang in `accountings`: `tblRechnungsNummern`, `tblRechnung`, `tblAuftragPosBerechnet`, `tblAccountingKonto`, `tblAnbindungen`, `tblPort`, `tblAnbindungDialin`, `tblAnbindungDialinEinwahlnummern`, `tblAnbindungNetze`, `tblAnbindungAuswertung`, `tblDomains`, `tblDNSipv4ReverseEditor`, `tblDatevBezeichnungen`, `tblZahlungsbedingung`, `tblAnbindungenDialinWerte`, `tblAbrechnungsArt`, `tblMengeSchluessel`, `tblProduktGruppe`, die Staffel-/Tariftabellen, `tblSMSZugaenge`, `tblMwstSchluessel` und `tblProdukt`.
+
+Geprüfter Kernumfang in `domains`: `tblDomainKonditionen`, `tblAllgemeineDomain`, `tblDomains`, `tblDomainKonditionenRabatte`, `tblDomainAuftrag`, `tblNameserver` und `tblDomainEintraege`.
+
+Geprüfter Kernumfang in `topsnetdb_safe`: `tblKunde`, `tblAnsprechpartner`, `tblProjekt` und `tblBranchen`.
+
+Hinweis zur Prüfung: `HAS_PERMS_BY_NAME` wird für den aktuell angemeldeten Benutzer ausgeführt. Ein früherer Kontrollversuch mit einem zusätzlichen Benutzernamen als viertem Parameter lieferte `NULL` und war kein Hinweis auf ein fehlendes `EXECUTE`-Recht. Die direkte Prüfung aus JANUS bestätigte anschließend `EXECUTE = 1`.
+
+### 5. Konsistenzprüfung auf Cardea
 
 ```sql
 DBCC CHECKDB (N'accountings') WITH NO_INFOMSGS, ALL_ERRORMSGS;
@@ -1015,7 +1298,7 @@ DBCC CHECKDB (N'topsnetdb_safe') WITH NO_INFOMSGS, ALL_ERRORMSGS;
 
 Alle drei Prüfungen müssen ohne Konsistenzfehler enden. Der eingerichtete SQL-Agent-Job `DB-Wartung - CHECKDB` führt diese Prüfung danach wöchentlich sonntags um 03:00 Uhr aus; der manuelle Funktionstest am 17.09.2026 war erfolgreich. Reguläre Sicherungen erfolgen über Veeam.
 
-### 5. Umschaltung und Rollback
+### 6. Umschaltung und Rollback
 
 Vor der finalen Sicherung müssen sämtliche schreibenden Anwendungen auf Minerva beendet sein. Nach Restore, Mapping, CHECKDB und Datenvergleich werden zuerst lesende Smoke-Tests gegen Cardea ausgeführt. Die Schreibfreigabe erfolgt erst nach fachlicher Abnahme und ist der letzte Cutover-Schritt.
 
@@ -1075,7 +1358,42 @@ Die Webapp liest diese Felder gemeinsam mit der bereits verbindlichen Rechnungsa
 
 Die Zuordnung wird absichtlich nicht aus Kundennummer, Produkt-ID oder anderen Altwerten hergeleitet. Insbesondere Leitweg-ID und Steuerbefreiungsgründe dürfen nicht aus ähnlich aussehenden Bestandsdaten geraten werden.
 
-Für XRechnung mit Lastschrift verlangt KoSIT zusätzlich unter anderem Mandatsreferenz und Gläubiger-ID. Im aktuellen Schema von `tblRechnungsanschrift` sind zwar `strIBAN`, `strBIC` und `boolSEPA` vorhanden, aber keine eindeutigen Felder für Mandatsreferenz oder Gläubiger-ID. Auch in den übernommenen Referenzquellen wurde dafür keine belastbare Datenquelle gefunden. Lastschrift-XRechnung bleibt deshalb blockiert, bis diese Daten fachlich eindeutig bereitgestellt werden. Der reale KoSIT-Lauf vom 19.09.2026 bestätigte diese Lücke mit den Regeln PEPPOL-EN16931-R061, BR-DE-30 und BR-DE-31.
+Für XRechnung mit Lastschrift verlangt KoSIT zusätzlich unter anderem Mandatsreferenz und Gläubiger-ID. Die Analyse des vollständigen VB.NET-Alttools unter `/home/saschaw/rt` hat am 20.09.2026 die historische Quelle geklärt: `klasseFakturierung.vb` übergibt beim Aufruf von `generateSEPA(...)` die **Kundennummer als Mandats-ID**. In `klasseSEPA.vb` ist die Gläubiger-ID `DE47ZZZ00000549307` als tops.net-SEPA-Wert hinterlegt bzw. für die Vorlage vorgesehen. Das Mandatsdatum wurde historisch aus `tblKunde.datKundeSeit` abgeleitet.
+
+Die Webapp bildet daher BT-89 (Mandatsreferenz) wie das Alttool aus `tblAuftrag.intKID` und BT-90 (Gläubiger-ID) aus der zentralen Konfiguration `EINVOICE_CREDITOR_ID`. Die Zahler-IBAN aus `tblRechnungsanschrift.strIBAN` bleibt BT-91. Es wurden keine neuen Kundenspalten erfunden.
+
+Der reale XRechnungs-Systemtest für Auftrag `5652`, Kunde `4841`, Leitweg-ID `992-01497-46` wurde am 20.09.2026 erneut ausgeführt. Ergebnis: XSD gültig, interne EN16931-Prüfung gültig, KoSIT ausgeführt und gültig, keine Fehler. Damit ist XRechnung mit Lastschrift technisch freigegeben.
+
+### 0-%-USt.-Positionen in E-Rechnungen
+
+Für 0-%-Positionen existiert im Schema kein separates Feld für einen Steuerbefreiungsgrund. Die Bestandsdaten enthalten die fachlichen Hinweise jedoch häufig ausdrücklich im bestehenden `tblAuftragPos.strBeschreibung`. Die Webapp verwendet deshalb ausschließlich solche expliziten Texte und rät keinen Grund aus Kundennummer, DATEV-Konto oder Land.
+
+Aktuell erkannte eindeutige Fälle:
+
+- Reverse Charge / Steuerschuldnerschaft des Leistungsempfängers / Autoliquidation / `BTW verlegd` → EN16931-Kategorie `AE`
+- innergemeinschaftliche Lieferung → Kategorie `K`
+- nicht im Inland steuerbare Leistung → Kategorie `O`
+- Ausfuhrlieferung / Export außerhalb der EU → Kategorie `G`
+
+Fehlt bei 0 % ein eindeutiger Hinweis im Positionstext, wird die E-Rechnung weiterhin blockiert. Damit wird keine steuerliche Bedeutung automatisch erfunden.
+
+Der reale read-only Test mit Position `36964` aus Auftrag `5820` / Kunde `6296` verwendete den vorhandenen Text `Steuerfreie innergemeinschaftliche Lieferung / Reverse-Charge-Verfahren` und wurde als Kategorie `AE` mit dem Grund `Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)` ausgegeben. Ergebnis: XSD gültig, interne EN16931-Prüfung gültig, keine Fehler.
+
+### EN16931-Rabatte / Allowance
+
+Die Rechnungsberechnung erzeugt Rabatte als eigene Dokumentzeilen mit `kind = Rabatt` und negativem Nettobetrag. Für die E-Rechnung werden solche Zeilen nicht als negative Rechnungsposition übertragen. Stattdessen erzeugt `InvoiceEInvoiceService` eine Dokument-Allowance (`SpecifiedTradeAllowanceCharge`) mit `ChargeIndicator=false`, passender VAT-Kategorie und passendem Steuersatz sowie UNTDID-Reason-Code `95` (Discount).
+
+Die Summen werden dabei EN16931-gerecht getrennt: `LineTotalAmount` enthält nur positive Rechnungszeilen, `AllowanceTotalAmount` die Rabatte, `TaxBasisTotalAmount` den Nettobetrag nach Rabatt. Negative Zeilen, deren `kind` nicht `Rabatt` ist, werden weiterhin blockiert und nicht automatisch umgedeutet.
+
+Realer Testfall am 20.09.2026: Auftrag `5418`, Nettosumme nach Rabatt 5,95 €, Steuer 1,13 €, Brutto 7,08 €. Das erzeugte XML enthielt die Allowance und Reason Code `95`; XSD- und EN16931-Prüfung waren vollständig gültig.
+
+### EN16931-Storno / Credit Note
+
+Reine negative Storno-/Teilstorno-Läufe werden nicht als normale Rechnung mit negativen Positionswerten ausgegeben. Wenn das Gesamtnetto negativ ist und keine positiven Rechnungspositionen enthalten sind, erzeugt die Webapp eine EN16931-Credit-Note mit Dokumenttyp `381`. Die Beträge werden im XML positiv dargestellt; die Gutschriftwirkung ergibt sich aus dem Dokumenttyp. Eine im Stornotext eindeutig enthaltene frühere Rechnungsnummer (`20xxxxxxxx`) wird als `InvoiceReferencedDocument` übernommen.
+
+Gemischte positive und negative Positionen bei negativem Gesamtnetto sowie Credit Notes mit zusätzlicher Rabattzeile bleiben bewusst blockiert, bis dafür eine eigene fachliche Modellierung vorliegt. Eine Bestandsabfrage fand solche gemischten negativen Rechnungen nur im historischen Altbestand, zuletzt 2016; die neueren geprüften Storno-/Teilstorno-Rechnungen sind reine negative Credit-Note-Fälle.
+
+Realer read-only Test: historische Rechnung `2026001295` / Auftrag `4344`, Ursprungsrechnung `2026001165`, 20,00 € netto, 3,80 € USt., 23,80 € brutto als Credit Note. Dokumenttyp `381`, Ursprungsreferenz vorhanden, XSD und EN16931 gültig.
 
 
 ### Mahnwesen: bestehende SQL-Felder und Schreibschutz
@@ -1098,14 +1416,43 @@ Die Kundenzuordnung erfolgt wie bei den übrigen Rechnungsfunktionen über `tblR
 
 Der offene Hauptbetrag wird als `fRechnungsbetrag - fBezahlterBetrag - fGutschrift - fVerlustabschreibungsBetrag` berechnet und nicht unter 0 fallen gelassen. Mahngebühren und Verzugszinsen werden separat addiert.
 
-Produktive Änderungen sind unabhängig von der Anzeige durch `DUNNING_WRITES_ENABLED=false` blockiert. Erst die abschließende Produktivfreigabe darf diesen Schalter aktivieren. Mahnstufen müssen in der Reihenfolge 1 -> 2 -> 3 gebucht werden. Ratenzahlungs- und strittige Fälle werden nicht automatisch eskaliert.
+Produktive Änderungen sind unabhängig von der Anzeige durch `DUNNING_WRITES_ENABLED` serverseitig abgesichert. Auf dem Testserver wurde der Schalter am 19.09.2026 zur kontrollierten Abnahme aktiviert. Mahnstufen müssen in der Reihenfolge 1 -> 2 -> 3 gebucht werden. Ratenzahlungs- und strittige Fälle werden nicht automatisch eskaliert.
+
+### Minimale UPDATE-Rechte für das Mahnwesen
+
+Der erste reale Schreibtest nach Aktivierung wurde korrekt von SQL Server blockiert, weil `janus_connect` noch kein UPDATE-Recht auf `tblRechnung.intMahnstufe` besitzt. Es soll ausdrücklich **kein pauschales UPDATE-Recht auf `tblRechnung`** vergeben werden. Benötigt werden nur die Felder, die `DunningWriteService` tatsächlich verändert:
+
+```sql
+USE [accountings];
+GO
+
+GRANT UPDATE (
+    intMahnstufe,
+    datMahnung1Am,
+    datMahnung2Am,
+    datMahnung3Am,
+    fMahngebührenAufgelaufen,
+    bolRechnungStrittig,
+    strRechnungStrittigGrund,
+    datRechnungStrittigWiedervorlage,
+    datKundeGesperrtAm,
+    datKundensperrungAufgehobenAm
+) ON OBJECT::dbo.tblRechnung TO [janus_connect];
+GO
+```
+
+Nach Vergabe dieser Rechte wurde der Schreibtest innerhalb einer äußeren Testtransaktion wiederholt und anschließend zurückgerollt. Dabei zeigte sich zusätzlich, dass die alten `datetime`-Spalten die von Laravel gebundenen Werte im Format `YYYY-MM-DD HH:MM:SS` abhängig vom SQL-Server-Sprach-/Datumsformat nicht sicher akzeptieren. Die Mahnwesen-Schreiblogik verwendet deshalb für diese Datumsfelder das sprachunabhängig eindeutige SQL-Server-Format `YYYYMMDD`.
+
+Erfolgreich real getestet und anschließend vollständig zurückgerollt wurden das Buchen einer Mahnstufe, das Setzen einer Strittig-Markierung mit Wiedervorlage sowie das Setzen einer Kundensperre. Damit sind sowohl die minimalen UPDATE-Rechte als auch die tatsächlichen SQL-Schreibpfade bestätigt.
+
+Am 20.09.2026 folgte zusätzlich ein vollständiger Web-End-to-End-Test über die Laravel-Routen. Dabei wurden die Mahnstufen 1, 2 und 3 inklusive PDF-Vorschau, Strittig setzen/aufheben sowie Kundensperre setzen/aufheben erfolgreich durchlaufen. Der verwendete Bestandsdatensatz wurde anschließend vollständig auf den Ausgangszustand zurückgesetzt.
 
 
 ## SQL Server 2019: Compatibility Level 100 → 150
 
-### Ist-Zustand
+### Historischer Ausgangszustand und abgeschlossene Umstellung
 
-Der SQL-Server CARDEA läuft als SQL Server 2019 Standard Edition, Version `15.0.2190.7`. Die drei produktiven Datenbanken stehen weiterhin auf dem aus SQL Server 2008 übernommenen Compatibility Level `100`:
+Der SQL-Server CARDEA läuft als SQL Server 2019 Standard Edition, Version `15.0.2190.7`. Ausgangspunkt der Migration war bei allen drei produktiven Datenbanken das aus SQL Server 2008 übernommene Compatibility Level `100`:
 
 ```sql
 SELECT name, compatibility_level
@@ -1114,25 +1461,25 @@ WHERE name IN ('accountings', 'domains', 'topsnetdb_safe')
 ORDER BY name;
 ```
 
-Bestätigter Stand am 19.09.2026:
+Historischer Ausgangsstand vor der Umstellung:
 
-| Datenbank | Compatibility Level |
-| --- | ---: |
-| accountings | 100 |
-| domains | 100 |
-| topsnetdb_safe | 100 |
+| Datenbank | Compatibility Level vorher | aktueller Stand |
+| --- | ---: | ---: |
+| accountings | 100 | 150 |
+| domains | 100 | 150 |
+| topsnetdb_safe | 100 | 150 |
 
-SQL Server 2019 verwendet als eigene Zielstufe Compatibility Level `150`.
+Die Umstellung auf SQL Server 2019 Compatibility Level `150` ist inzwischen abgeschlossen und durch die dokumentierten Nachtests bestätigt.
 
 Der Webapp-Login `janus_connect` besitzt bewusst **kein** `ALTER DATABASE`-Recht und kann diese Einstellung daher nicht ändern.
 
-### Warum nicht einfach sofort auf 150 setzen?
+### Historische Überlegung vor der Umstellung
 
 Die Umstellung verändert keine Tabelleninhalte und konvertiert nicht erneut die Datenbankdateien. Sie beeinflusst aber insbesondere den SQL-Optimizer und die Verfügbarkeit neuer T-SQL-/Optimizer-Funktionen. Dadurch können Ausführungspläne bestehender Abfragen anders werden.
 
 Ein Rückstellen des Compatibility Levels ist möglich, dennoch soll die Umstellung wie eine produktive Änderung behandelt werden.
 
-### Query Store vor der Umstellung
+### Ursprünglich vorgesehene Query-Store-Begleitung
 
 Query Store ist derzeit in allen drei Datenbanken `OFF`. Vor der Compatibility-Umstellung soll er eingeschaltet werden, damit Laufzeiten und Ausführungspläne vor und nach der Änderung vergleichbar bleiben.
 

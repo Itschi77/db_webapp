@@ -51,8 +51,12 @@ class SmsZugangController extends Controller
     {
         $hasSmsPassword = false; $hasRegistrationPassword = false;
         if ($zugang) {
-            $flags = DB::connection('sqlsrv_accountings')->table('tblSMSZugaenge')->where('intSMSZugaengeID',$zugang->intSMSZugaengeID)
-                ->selectRaw("CASE WHEN strKennwort IS NULL OR strKennwort='' THEN 0 ELSE 1 END AS sms_pwd, CASE WHEN strGWRegistrationPassword IS NULL OR strGWRegistrationPassword='' THEN 0 ELSE 1 END AS reg_pwd")->first();
+            $db = DB::connection('sqlsrv_accountings');
+            $g = $db->getQueryGrammar();
+            $smsPassword = $g->wrap('strKennwort');
+            $registrationPassword = $g->wrap('strGWRegistrationPassword');
+            $flags = $db->table('tblSMSZugaenge')->where('intSMSZugaengeID',$zugang->intSMSZugaengeID)
+                ->selectRaw("CASE WHEN {$smsPassword} IS NULL OR {$smsPassword}='' THEN 0 ELSE 1 END AS sms_pwd, CASE WHEN {$registrationPassword} IS NULL OR {$registrationPassword}='' THEN 0 ELSE 1 END AS reg_pwd")->first();
             $hasSmsPassword = (bool)$flags->sms_pwd; $hasRegistrationPassword = (bool)$flags->reg_pwd;
         }
         return view(session('frontend_mode','classic').'.sms-zugaenge.form', compact('zugang','hasSmsPassword','hasRegistrationPassword'));

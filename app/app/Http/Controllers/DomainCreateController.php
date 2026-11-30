@@ -39,13 +39,27 @@ class DomainCreateController extends Controller
         }
 
         $allgId=$c->transaction(function() use($c,$domain,$klar,$kid,$auth){
-            $inserted=$c->selectOne("INSERT INTO dbo.tblDomains (strDomainname,strDomainKlartextname,intBesitzerC,intAdminC,intTechC1,intZoneC1,intDNSServer1,intDNSServer2,datRegistriertAm,intRegistryID,UMSTELLUNGintKundenID,boolIstPaketTeil,strAuthCode,intDNSSEC) OUTPUT INSERTED.intID AS intID VALUES (?,?,?,?,?,?,?,?,GETDATE(),?,?,?,?,?)",[
-                $domain,$klar,2,2,2,2,3,13,1,$kid,0,$auth,0
-            ]);
-            $domainId=(int)$inserted->intID;
+            $domainId=(int)$c->table('tblDomains')->insertGetId([
+                'strDomainname'=>$domain,
+                'strDomainKlartextname'=>$klar,
+                'intBesitzerC'=>2,
+                'intAdminC'=>2,
+                'intTechC1'=>2,
+                'intZoneC1'=>2,
+                'intDNSServer1'=>3,
+                'intDNSServer2'=>13,
+                'datRegistriertAm'=>now()->format('Y-m-d H:i:s'),
+                'intRegistryID'=>1,
+                'UMSTELLUNGintKundenID'=>$kid,
+                'boolIstPaketTeil'=>0,
+                'strAuthCode'=>$auth,
+                'intDNSSEC'=>0,
+            ], 'intID');
 
-            $allg=$c->selectOne("INSERT INTO dbo.tblAllgemeineDomain (strTyp,intDomainID) OUTPUT INSERTED.intID AS intID VALUES ('DOMAIN',?)",[$domainId]);
-            $allgId=(int)$allg->intID;
+            $allgId=(int)$c->table('tblAllgemeineDomain')->insertGetId([
+                'strTyp'=>'DOMAIN',
+                'intDomainID'=>$domainId,
+            ], 'intID');
 
             $fqdn=rtrim($domain,'.').'.';
             $soa='dns.tops.net. guardian.tops.net. ('.now()->format('Ymd').'00 28800 7200 1814400 86400)';
@@ -57,7 +71,7 @@ class DomainCreateController extends Controller
             foreach($rows as $r){
                 $c->table('tblDomainEintraege')->insert([
                     'intIDAllgemeineDomain'=>$r[0],'strName'=>$r[1],'strTyp'=>$r[2],
-                    'intTTL'=>$r[3],'strAdresse'=>$r[4],'Datum'=>DB::raw('GETDATE()'),
+                    'intTTL'=>$r[3],'strAdresse'=>$r[4],'Datum'=>now()->format('Y-m-d H:i:s'),
                 ]);
             }
             return $allgId;

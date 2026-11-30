@@ -24,6 +24,7 @@ class InvoiceEInvoiceService
     public function readiness(array $document, string $format): array
     {
         $run = $document['testRun'];
+        $order = $document['order'];
         $address = $run['address'];
         $issues = collect();
 
@@ -35,15 +36,29 @@ class InvoiceEInvoiceService
         }
         $rows = $run['documentRows'] ?? collect();
         $payableRows = $rows->filter(fn ($row) => abs((float) $row->net) > 0.00001);
+        $isCreditNote = (float) ($run['net'] ?? 0) < -0.00001;
         if ($payableRows->isEmpty()) {
             $issues->push('Eine E-Rechnung benötigt mindestens eine abrechenbare Position.');
         }
-        foreach ($payableRows as $row) {
-            if ((float) $row->net < 0) {
-                $issues->push('Negative Dokumentzeilen sind für die E-Rechnung noch nicht als EN16931-Rabatt modelliert: Position #'.$row->positionId.'.');
+        if ($isCreditNote) {
+            if ($payableRows->contains(fn ($row) => (float) $row->net > 0)) {
+                $issues->push('Gemischte positive und negative Positionen bei negativem Gesamtnetto sind noch nicht als EN16931-Credit-Note modelliert.');
             }
-            if ((float) $row->taxRate <= 0) {
-                $issues->push('Position #'.$row->positionId.' hat keinen positiven USt.-Satz; Steuerbefreiungsgrund ist nicht eindeutig hinterlegt.');
+            if ($payableRows->contains(fn ($row) => (string) ($row->kind ?? '') === 'Rabatt')) {
+                $issues->push('Credit Note mit zusätzlicher Rabattzeile wird noch nicht automatisch modelliert.');
+            }
+        } elseif ($payableRows->filter(fn ($row) => (float) $row->net > 0)->isEmpty()) {
+            $issues->push('Eine E-Rechnung mit Rabatt benötigt mindestens eine positive Rechnungsposition.');
+        }
+        foreach ($payableRows as $row) {
+            if (!$isCreditNote && (float) $row->net < 0 && (string) ($row->kind ?? '') !== 'Rabatt') {
+                $issues->push('Negative Dokumentzeile ist kein eindeutig modellierter Rabatt und bleibt für E-Rechnung blockiert: Position #'.$row->positionId.' ('.((string) ($row->kind ?? 'unbekannt')).').');
+            }
+            $taxRate = (float) $row->taxRate;
+            if ($taxRate < 0) {
+                $issues->push('Position #'.$row->positionId.' hat einen ungültigen negativen USt.-Satz.');
+            } elseif (abs($taxRate) < 0.00001 && $this->taxTreatment($row) === null) {
+                $issues->push('Position #'.$row->positionId.' hat 0 % USt., aber keinen eindeutig erkennbaren Steuerbefreiungs-/Reverse-Charge-Grund im Positionstext.');
             }
         }
         if (!$address) {
@@ -59,7 +74,14 @@ class InvoiceEInvoiceService
                 $issues->push('IBAN des Zahlers fehlt für den Lastschrifteinzug.');
             }
             if ($format === self::FORMAT_XRECHNUNG && ($run['fulfillment']['bankDebit'] ?? false)) {
-                $issues->push('XRechnung mit Lastschrift ist noch nicht freigegeben: Mandatsreferenz und Gläubiger-ID sind im aktuellen Datenbestand nicht eindeutig hinterlegt.');
+                $mandateId = trim((string) ($order->intKID ?? ''));
+                $creditorId = trim((string) config('invoicing.einvoice.creditor_id'));
+                if ($mandateId === '') {
+                    $issues->push('Mandatsreferenz fehlt für XRechnung mit Lastschrift.');
+                }
+                if ($creditorId === '') {
+                    $issues->push('Gläubiger-ID fehlt für XRechnung mit Lastschrift.');
+                }
             }
         }
 
@@ -138,12 +160,13 @@ class InvoiceEInvoiceService
         $address = $run['address'];
         $seller = config('invoicing.einvoice');
 
+        $isCreditNote = (float) ($run['net'] ?? 0) < -0.00001;
         $builder->setDocumentInformation(
             (string) $invoiceNumber,
-            '380',
+            $isCreditNote ? '381' : '380',
             $run['invoiceDate'],
             'EUR',
-            'Rechnung'
+            $isCreditNote ? 'Storno/Teilstorno' : 'Rechnung'
         );
         $builder->setDocumentBillingPeriod($from, $to, 'Leistungszeitraum');
 
@@ -200,11 +223,30 @@ class InvoiceEInvoiceService
             $builder->setDocumentBuyerReference($buyerReference);
         }
         $builder->setDocumentBuyerOrderReferencedDocument((string) $order->intAufNr);
+        if ($isCreditNote && ($creditReference = $this->creditReference($run['documentRows'] ?? collect()))) {
+            $builder->setDocumentInvoiceReferencedDocument($creditReference, '380');
+        }
 
         $rows = $run['documentRows']
             ->filter(fn ($row) => abs((float) $row->net) > 0.00001)
+            ->map(function ($row) use ($isCreditNote) {
+                if (! $isCreditNote) {
+                    return $row;
+                }
+                $copy = clone $row;
+                $copy->net = abs((float) $row->net);
+                $copy->tax = abs((float) ($row->tax ?? 0));
+                return $copy;
+            })
             ->values();
-        foreach ($rows as $index => $row) {
+        $allowanceRows = $rows
+            ->filter(fn ($row) => ! $isCreditNote && (float) $row->net < 0 && (string) ($row->kind ?? '') === 'Rabatt')
+            ->values();
+        $lineRows = $rows
+            ->filter(fn ($row) => (float) $row->net > 0)
+            ->values();
+
+        foreach ($lineRows as $index => $row) {
             $net = round((float) $row->net, 2);
             $taxRate = round((float) $row->taxRate, 2);
             $builder->addNewPosition((string) ($index + 1));
@@ -214,26 +256,84 @@ class InvoiceEInvoiceService
             );
             $builder->setDocumentPositionNetPrice($net, 1, 'C62');
             $builder->setDocumentPositionQuantity(1, 'C62');
-            $builder->addDocumentPositionTax('S', 'VAT', $taxRate);
+            $treatment = $this->taxTreatment($row);
+            if ($treatment) {
+                $builder->addDocumentPositionTax(
+                    $treatment['category'],
+                    'VAT',
+                    0.0,
+                    0.0,
+                    $treatment['reason']
+                );
+            } else {
+                $builder->addDocumentPositionTax('S', 'VAT', $taxRate);
+            }
             $builder->setDocumentPositionLineSummation($net);
         }
 
-        $taxBases = $rows->groupBy(fn ($row) => number_format((float) $row->taxRate, 2, '.', ''))
-            ->map(fn ($group) => round($group->sum(fn ($row) => (float) $row->net), 2));
-
-        foreach ($taxBases as $rate => $basis) {
-            $rateFloat = (float) $rate;
-            $taxAmount = round($basis * $rateFloat / 100, 2);
-            $builder->addDocumentTaxSimple('S', 'VAT', $basis, $taxAmount, $rateFloat);
+        foreach ($allowanceRows as $row) {
+            $treatment = $this->taxTreatment($row);
+            $category = $treatment['category'] ?? 'S';
+            $rate = $treatment ? 0.0 : (float) $row->taxRate;
+            $builder->addDocumentAllowanceCharge(
+                abs(round((float) $row->net, 2)),
+                false,
+                $category,
+                'VAT',
+                $rate,
+                null,
+                null,
+                null,
+                null,
+                null,
+                '95',
+                trim((string) $row->description) !== '' ? (string) $row->description : 'Rabatt'
+            );
         }
 
-        $net = round((float) $run['net'], 2);
-        $tax = round((float) $run['tax'], 2);
-        $gross = round((float) $run['gross'], 2);
-        $builder->setDocumentSummation($gross, $gross, $net, 0, 0, $net, $tax, 0, 0);
+        $taxGroups = $rows->groupBy(function ($row) {
+            $treatment = $this->taxTreatment($row);
+            if ($treatment) {
+                return $treatment['category'].'|0.00|'.$treatment['reason'];
+            }
+            return 'S|'.number_format((float) $row->taxRate, 2, '.', '').'|';
+        });
 
+        foreach ($taxGroups as $group) {
+            $first = $group->first();
+            $basis = round($group->sum(fn ($row) => (float) $row->net), 2);
+            $treatment = $this->taxTreatment($first);
+            if ($treatment) {
+                $builder->addDocumentTax(
+                    $treatment['category'],
+                    'VAT',
+                    $basis,
+                    0.0,
+                    0.0,
+                    $treatment['reason']
+                );
+            } else {
+                $rateFloat = (float) $first->taxRate;
+                $taxAmount = round($basis * $rateFloat / 100, 2);
+                $builder->addDocumentTaxSimple('S', 'VAT', $basis, $taxAmount, $rateFloat);
+            }
+        }
+
+        $net = round(abs((float) $run['net']), 2);
+        $tax = round(abs((float) $run['tax']), 2);
+        $gross = round(abs((float) $run['gross']), 2);
+        $lineTotal = round($lineRows->sum(fn ($row) => (float) $row->net), 2);
+        $allowanceTotal = round($allowanceRows->sum(fn ($row) => abs((float) $row->net)), 2);
+        $builder->setDocumentSummation($gross, $gross, $lineTotal, 0, $allowanceTotal, $net, $tax, 0, 0);
+
+        $mandateId = null;
         if ($run['fulfillment']['bankDebit'] ?? false) {
-            $builder->addDocumentPaymentMeanToDirectDebit((string) $address->strIBAN);
+            // Das Alttool verwendete die Kundennummer als Mandats-ID.
+            $mandateId = (string) $order->intKID;
+            $builder->addDocumentPaymentMeanToDirectDebit(
+                (string) $address->strIBAN,
+                (string) config('invoicing.einvoice.creditor_id')
+            );
         } else {
             $builder->addDocumentPaymentMeanToCreditTransfer(
                 $seller['seller_iban'],
@@ -251,7 +351,8 @@ class InvoiceEInvoiceService
                 $run['skonto']->pluck('days')->all(),
                 $run['skonto']->pluck('percent')->all(),
                 $run['skonto']->map(fn ($s) => round((float) $s['gross'], 2))->all(),
-                $run['dueDate']
+                $run['dueDate'],
+                $mandateId
             );
         } else {
             $builder->addDocumentPaymentTerm(
@@ -259,6 +360,70 @@ class InvoiceEInvoiceService
                 $run['dueDate']
             );
         }
+    }
+
+    private function creditReference($rows): ?string
+    {
+        foreach (collect($rows) as $row) {
+            $text = (string) ($row->description ?? '');
+            if (preg_match('/\b(20\d{8})\b/', $text, $match)) {
+                return $match[1];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Liefert nur dann eine 0-%-Steuerbehandlung, wenn der bestehende Positionstext
+     * selbst einen eindeutigen fachlichen Hinweis enthält. Es werden keine Gründe
+     * aus Kundennummer, DATEV-Konto oder Land geraten.
+     */
+    private function taxTreatment(object $row): ?array
+    {
+        if (abs((float) ($row->taxRate ?? 0)) >= 0.00001) {
+            return null;
+        }
+
+        $text = mb_strtolower(trim((string) ($row->description ?? '')));
+        if ($text === '') {
+            return null;
+        }
+
+        if (str_contains($text, 'reverse charge')
+            || str_contains($text, 'reverse-charge')
+            || str_contains($text, 'steuerschuldnerschaft des leistungsempfängers')
+            || str_contains($text, 'steuerschuldnerschaft des leistungsempfaengers')
+            || str_contains($text, 'autoliquidation')
+            || str_contains($text, 'btw verlegd')) {
+            return [
+                'category' => 'AE',
+                'reason' => 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)',
+            ];
+        }
+
+        if (str_contains($text, 'innergemeinschaftliche lieferung')) {
+            return [
+                'category' => 'K',
+                'reason' => 'Steuerfreie innergemeinschaftliche Lieferung',
+            ];
+        }
+
+        if (str_contains($text, 'nicht im inland steuerbare leistung')
+            || str_contains($text, 'nicht im inland steuerbar')) {
+            return [
+                'category' => 'O',
+                'reason' => 'Nicht im Inland steuerbare Leistung',
+            ];
+        }
+
+        if (str_contains($text, 'ausfuhrlieferung') || str_contains($text, 'export außerhalb der eu') || str_contains($text, 'export ausserhalb der eu')) {
+            return [
+                'category' => 'G',
+                'reason' => 'Steuerfreie Ausfuhrlieferung',
+            ];
+        }
+
+        return null;
     }
 
     private function validateBuilder(ZugferdDocumentBuilder $builder): array

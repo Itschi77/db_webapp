@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\LegacyDbDate;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -54,7 +55,7 @@ class LastschriftController extends Controller
                     ->where('intID', $row->intID)
                     ->where('boolBezahlt', 0)
                     ->update([
-                        'datBezahlDatum' => Carbon::parse($row->datFaelligkeitsDatum)->format('Y-m-d'),
+                        'datBezahlDatum' => LegacyDbDate::parse($row->datFaelligkeitsDatum)->format('Ymd'),
                         'fBezahlterBetrag' => $betrag,
                         'boolBezahlt' => 1,
                     ]);
@@ -86,10 +87,8 @@ class LastschriftController extends Controller
             ->join('tblAuftrag as a', 'a.intAufNr', '=', 'r.intAufNr')
             ->where('r.boolBezahlt', 0)
             ->whereIn('a.intZahlungsbedingungID', [3, 26])
-            ->whereRaw('r.datFaelligkeitsDatum >= DATEFROMPARTS(?,?,?) AND r.datFaelligkeitsDatum < DATEADD(day,1,DATEFROMPARTS(?,?,?))', [
-                $from->year, $from->month, $from->day,
-                $to->year, $to->month, $to->day,
-            ])
+            ->whereDate('r.datFaelligkeitsDatum', '>=', $from->toDateString())
+            ->whereDate('r.datFaelligkeitsDatum', '<=', $to->toDateString())
             ->select(
                 'r.intID', 'r.intRechNr', 'r.intAufNr', 'r.strKundenNameAufRechnung',
                 'r.datFaelligkeitsDatum', 'r.boolBezahlt', 'r.datBezahlDatum', 'r.fBezahlterBetrag',
@@ -104,12 +103,12 @@ class LastschriftController extends Controller
     private function zahlbetrag(object $row): float
     {
         $betrag = (float) $row->fRechnungsbetrag;
-        $faellig = Carbon::parse($row->datFaelligkeitsDatum)->startOfDay();
+        $faellig = LegacyDbDate::parse($row->datFaelligkeitsDatum)->startOfDay();
 
         foreach ([1, 2, 3] as $stufe) {
             $betragFeld = 'fRechnungsbetragMitSkonto'.$stufe;
             $bisFeld = 'datSkonto'.$stufe.'Bis';
-            if ((float) $row->{$betragFeld} > 0 && $row->{$bisFeld} && Carbon::parse($row->{$bisFeld})->startOfDay()->gte($faellig)) {
+            if ((float) $row->{$betragFeld} > 0 && $row->{$bisFeld} && LegacyDbDate::parse($row->{$bisFeld})->startOfDay()->gte($faellig)) {
                 $betrag = (float) $row->{$betragFeld};
             }
         }

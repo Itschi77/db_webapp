@@ -105,8 +105,29 @@ class AnbindungController extends Controller
     {
         $c=DB::connection('sqlsrv_accountings');
         $existing=$c->table('tblAnbindungen')->where('intID',$anbindung)->first(); abort_unless($existing,404);
+
+        [$oldPosition,$oldAuftrag,$oldKunde]=$this->positionContext((int)$existing->intAuftragsPos);
         [$position,$auftrag,$kunde]=$this->positionContext((int)$request->input('intAuftragsPos'));
-        $data=$this->validateData($request,(int)$kunde->intID,(int)$position->intID,false);
+
+        abort_unless(
+            (int)$kunde->intID === (int)$oldKunde->intID,
+            422,
+            'Die neue Auftragsposition muss zum selben Kunden wie die bisherige Anbindung gehören.'
+        );
+
+        $requestedType=(int)$request->input('intTyp');
+        if ((int)$existing->intTyp === 6 || $requestedType === 6) {
+            abort_unless(
+                (int)($position->intStaffelTyp ?? 0) === 5,
+                422,
+                'Für Domain-Accounting muss die neue Auftragsposition eine Domain-Konditionsposition (Staffeltyp 5) sein.'
+            );
+        }
+
+        $validateReference =
+            (int)$existing->intTyp !== $requestedType
+            || (int)$existing->intAnbindungReferenz !== (int)$request->input('intAnbindungReferenz');
+        $data=$this->validateData($request,(int)$kunde->intID,(int)$position->intID,false,$validateReference);
         unset($data['intKID']);
         $c->table('tblAnbindungen')->where('intID',$anbindung)->update($data);
         return redirect()->route(session('frontend_mode','classic')==='classic'?'anbindungen.index':'anbindungen.edit',session('frontend_mode','classic')==='classic'?['rid'=>$anbindung]:[$anbindung])->with('status','Anbindung gespeichert.');
@@ -169,14 +190,14 @@ class AnbindungController extends Controller
         return view(session('frontend_mode','classic').'.anbindungen.form',compact('kunde','auftrag','position','anbindung','id','types','referenzInfo','referenceOptions','readOnlyAltbestand'));
     }
 
-    private function validateData(Request $request,int $kid,int $positionId,bool $creating): array
+    private function validateData(Request $request,int $kid,int $positionId,bool $creating,bool $validateReference=true): array
     {
         $v=$request->validate([
             'intTyp'=>['required','integer','between:1,7'], 'intAnbindungReferenz'=>['required','integer','min:0'],
             'dateAbrechenbarStart'=>['required','date'], 'dateAbrechenbarEnde'=>['required','date'], 'strKopieRechnungsinfo'=>['nullable','string','max:8000']
         ]);
         $type=(int)$v['intTyp']; $ref=(int)$v['intAnbindungReferenz'];
-        if ($type!==4 && !$this->referenceExists($type,$ref,$kid)) abort(422,'Die angegebene Referenz existiert für diese Accounting-Art nicht.');
+        if ($validateReference && $type!==4 && !$this->referenceExists($type,$ref,$kid)) abort(422,'Die angegebene Referenz existiert für diese Accounting-Art nicht.');
         $start=$this->normalizeDate((string)$v['dateAbrechenbarStart'],false); $end=$this->normalizeDate((string)$v['dateAbrechenbarEnde'],true);
         if (strtotime($end)<strtotime($start)) abort(422,'Das Abrechnungsende darf nicht vor dem Startdatum liegen.');
         return ['intTyp'=>$type,'intAnbindungReferenz'=>$ref,'boolAbrechenbar'=>$request->boolean('boolAbrechenbar')?1:0,
@@ -212,11 +233,12 @@ class AnbindungController extends Controller
             'id'=>'an.intID','reference'=>'an.intAnbindungReferenz','invoice_info'=>'an.strKopieRechnungsinfo',
             'customer_id'=>'a.intKID','order_id'=>'ap.intAufNr','position_id'=>'an.intAuftragsPos',
         };
-        $expr="CONVERT(NVARCHAR(4000), $column)";
+        $wrapped=DB::connection('sqlsrv_accountings')->getQueryGrammar()->wrap($column);
+        $expr="CAST($wrapped AS VARCHAR(4000))";
         if($op==='equals') {$query->whereRaw("$expr = ?",[$value]); return;}
-        if($op==='not_equals') {$query->whereRaw("ISNULL($expr,'') <> ?",[$value]); return;}
+        if($op==='not_equals') {$query->whereRaw("COALESCE($expr,'') <> ?",[$value]); return;}
         $not=str_starts_with($op,'not_');
-        $query->whereRaw("ISNULL($expr,'') ".($not?'NOT LIKE':'LIKE')." ?",[$this->likeValue($op,$value)]);
+        $query->whereRaw("COALESCE($expr,'') ".($not?'NOT LIKE':'LIKE')." ?",[$this->likeValue($op,$value)]);
     }
 
     private function applyTechnicalFilter($query,string $op,string $value): void
@@ -238,8 +260,10 @@ class AnbindungController extends Controller
     private function technicalColumns($query,array $columns,string $cmp,string $value,bool $not): void
     {
         $query->where(function($w) use($columns,$cmp,$value,$not){
+            $grammar=DB::connection('sqlsrv_accountings')->getQueryGrammar();
             foreach($columns as $i=>$column){
-                $sql="ISNULL(CONVERT(NVARCHAR(4000),$column),'') $cmp ?";
+                $wrapped=$grammar->wrap($column);
+                $sql="COALESCE(CAST($wrapped AS VARCHAR(4000)),'') $cmp ?";
                 if($i===0) $w->whereRaw($sql,[$value]);
                 elseif($not) $w->whereRaw($sql,[$value]);
                 else $w->orWhereRaw($sql,[$value]);

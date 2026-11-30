@@ -111,7 +111,9 @@
             <a class="doc-button" href="{{ route('documentation.invoice-handbook') }}" target="_blank" rel="noopener">Handbuch Rechnungstool</a>
             <a class="doc-button" href="{{ route('documentation.sql-wiki') }}" target="_blank" rel="noopener">SQL-Statement-Wiki</a>
             <a class="doc-button" href="{{ route('documentation.test-protocol') }}" target="_blank" rel="noopener">Testprotokoll</a>
-            @if($adCanAdmin ?? false)<a class="doc-button" href="{{ route('admin.index') }}">Administration</a>@endif
+            <a class="doc-button" href="{{ route('documentation.todos') }}" target="_blank" rel="noopener">Offene Punkte / TODOs</a>
+            <a class="doc-button" href="{{ route('documentation.janus-db') }}" target="_blank" rel="noopener">JANUS-DB / PostgreSQL</a>
+            @if($adCanAdmin ?? false)<a class="doc-button" href="{{ route('admin.index') }}" target="_blank" rel="noopener" data-db-inline="1">Administration ↗</a>@endif
             <a class="switch-link" href="{{ route('frontend.switch', 'classic') }}">← Zur klassischen Ansicht</a>
         </div>
     </div>
@@ -133,7 +135,7 @@
         <div class="card">
             <h2>Buchhaltung</h2>
 
-            <a class="menu-link" href="{{ route('rechnungslauf.index') }}">Export Rechnungslauf (XLSX)</a>
+            <a class="menu-link" data-db-inline="1" href="{{ route('rechnungslauf.index') }}">Export Rechnungslauf (XLSX)</a>
 
             @if($adCanInvoiceTool ?? false)
                 <a class="menu-link" href="{{ route('fakturierung.index') }}">Rechnungstool starten</a>
@@ -269,5 +271,5 @@
 
 </div>
 
-<script src="{{ asset('js/db-window-manager.js') }}?v=20260918-2"></script></body>
+<script src="{{ asset('js/db-window-manager.js') }}?v=20261009-1"></script></body>
 </html>

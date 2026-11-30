@@ -38,7 +38,7 @@ class ProduktController extends Controller
     public function store(Request $request)
     {
         $data = $this->validatedData($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblProdukt')->insertGetId($data, 'intID');
         return redirect()->route('produkte.edit',$id)->with('status','Produkt angelegt.');
     }
@@ -54,7 +54,7 @@ class ProduktController extends Controller
     {
         $a = DB::connection('sqlsrv_accountings');
         $listen = [
-            'abrechnungsarten' => $a->table('tblAbrechnungsArt')->orderBy('intID')->get(),
+            'abrechnungsarten' => $a->table('tblAbrechnungsart')->orderBy('intID')->get(),
             'mengenschluessel' => $a->table('tblMengeSchluessel')->orderBy('strBezeichnung')->get(),
             'datev' => $a->table('tblDatevBezeichnungen')->orderBy('strDatevKontierung')->get(),
             'produktgruppen' => $a->table('tblProduktGruppe')->orderBy('strBezeichnung')->get(),
@@ -86,7 +86,7 @@ class ProduktController extends Controller
         ]);
 
         $a = DB::connection('sqlsrv_accountings');
-        abort_unless($a->table('tblAbrechnungsArt')->where('intID',$data['intAbrechnungsArt'])->exists(),422);
+        abort_unless($a->table('tblAbrechnungsart')->where('intID',$data['intAbrechnungsArt'])->exists(),422);
         abort_unless($a->table('tblMengeSchluessel')->where('intID',$data['intMengenSchluessel'])->exists(),422);
         abort_unless($a->table('tblProduktGruppe')->where('intID',$data['intProduktGruppe'])->exists(),422);
         abort_unless($a->table('tblMwstSchluessel')->where('intID',$data['intMwstSchluesselID'])->exists(),422);

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\LegacyDbDate;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -9,14 +10,26 @@ use ZipArchive;
 
 class RechnungslaufController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $today = Carbon::today();
+        $defaults = [
+            'von' => $request->input('von', $today->copy()->startOfYear()->subYears(4)->format('Y-m-d')),
+            'bis' => $request->input('bis', $today->format('Y-m-d')),
+        ];
         $mode = session('frontend_mode', 'classic');
-        return view($mode.'.rechnungslauf.index');
+
+        return view($mode.'.rechnungslauf.index', $defaults);
     }
 
     public function export(Request $request)
     {
+        $today = Carbon::today();
+        $request->merge([
+            'von' => $request->input('von', $today->copy()->startOfYear()->subYears(4)->format('Y-m-d')),
+            'bis' => $request->input('bis', $today->format('Y-m-d')),
+        ]);
+
         $validated = $request->validate([
             'von' => ['required','date_format:Y-m-d'],
             'bis' => ['required','date_format:Y-m-d','after_or_equal:von'],
@@ -27,9 +40,8 @@ class RechnungslaufController extends Controller
         $rows = DB::connection('sqlsrv_accountings')->table('tblRechnung as r')
             ->join('tblAuftrag as a', 'r.intAufNr', '=', 'a.intAufNr')
             ->join('tblZahlungsbedingung as z', 'z.intID', '=', 'a.intZahlungsbedingungID')
-            ->whereRaw('r.datRechnungsDatum >= DATEFROMPARTS(?,?,?) AND r.datRechnungsDatum < DATEADD(day,1,DATEFROMPARTS(?,?,?))', [
-                $von->year,$von->month,$von->day,$bis->year,$bis->month,$bis->day,
-            ])
+            ->whereDate('r.datRechnungsDatum', '>=', $von->toDateString())
+            ->whereDate('r.datRechnungsDatum', '<=', $bis->toDateString())
             ->select(
                 'r.datRechnungsDatum','r.intRechNr','r.strKundenNameAufRechnung','r.strKopieAuftragsbeschreibung',
                 'r.fRechnungsbetrag','r.fRechnungsbetragMitSkonto1','r.datFaelligkeitsDatum','z.boolIstBankeinzug',
@@ -88,7 +100,7 @@ class RechnungslaufController extends Controller
             $ref = $this->columnName($i+1).$rowNum;
             if ($header) { $xml .= $this->inlineCell($ref, (string)$value, 1); continue; }
             if (in_array($i, [0,5,7,8,12], true) && $value) {
-                $dt = Carbon::parse($value); $serial = ($dt->timestamp / 86400) + 25569;
+                $dt = LegacyDbDate::parse($value); $serial = ($dt->timestamp / 86400) + 25569;
                 $xml .= '<c r="'.$ref.'" s="2"><v>'.$serial.'</v></c>'; continue;
             }
             if (in_array($i, [4,9], true) && $value !== null) { $xml .= '<c r="'.$ref.'" s="3"><v>'.((float)$value).'</v></c>'; continue; }
@@ -110,6 +122,6 @@ class RechnungslaufController extends Controller
 
     private function xlsxStyles(): string
     {
-        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><numFmts count="2"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00 [$€-407]"/></numFmts><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs></styleSheet>';
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/><numFmt numFmtId="165" formatCode="#,##0.00 [$€-407]"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     }
 }

@@ -91,10 +91,7 @@ class InvoiceCustomerConsistencyService
             })
             ->where(function ($builder) use ($now) {
                 $builder->whereNull('a.datStorniereAb')
-                    ->orWhereRaw(
-                        'a.datStorniereAb > DATEFROMPARTS(?, ?, ?)',
-                        [$now->year, $now->month, $now->day],
-                    );
+                    ->orWhere('a.datStorniereAb', '>', $now->toDateString());
             })
             ->get([
                 'a.intAufNr',

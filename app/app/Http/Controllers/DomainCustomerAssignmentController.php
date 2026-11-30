@@ -36,7 +36,10 @@ class DomainCustomerAssignmentController extends Controller
                 ->leftJoin('tblAuftragPos as p','a.intAufNr','=','p.intAufNr')
                 ->whereIn('a.intKID',$ids)
                 ->groupBy('a.intKID')
-                ->select('a.intKID',DB::raw('MAX(p.datErstelltAm) AS latest'))
+                ->select('a.intKID')
+                ->selectRaw(
+                    'MAX('.DB::connection('sqlsrv_accountings')->getQueryGrammar()->wrap('p.datErstelltAm').') AS '.DB::connection('sqlsrv_accountings')->getQueryGrammar()->wrap('latest')
+                )
                 ->get()->keyBy(fn($r)=>(int)$r->intKID);
         }
 
@@ -57,11 +60,13 @@ class DomainCustomerAssignmentController extends Controller
         $customerExists = DB::connection('sqlsrv_topsnetdb_safe')->table('tblKunde')->where('intID',(int)$v['customer_id'])->exists();
         if (!$customerExists) throw ValidationException::withMessages(['customer_id'=>'Der ausgewählte Kunde existiert nicht.']);
 
-        [$year,$month,$day] = array_map('intval', explode('-', $v['registered_at']));
-        $affected = DB::connection('sqlsrv_domains')->update(
-            'UPDATE dbo.tblDomains SET datRegistriertAm = DATEFROMPARTS(?,?,?), UMSTELLUNGintKundenID = ? WHERE intID = ? AND UMSTELLUNGintKundenID IS NULL',
-            [$year,$month,$day,(int)$v['customer_id'],(int)$v['domain_id']]
-        );
+        $affected = DB::connection('sqlsrv_domains')->table('tblDomains')
+            ->where('intID', (int)$v['domain_id'])
+            ->whereNull('UMSTELLUNGintKundenID')
+            ->update([
+                'datRegistriertAm' => $v['registered_at'],
+                'UMSTELLUNGintKundenID' => (int)$v['customer_id'],
+            ]);
         if (!$affected) throw ValidationException::withMessages(['domain_id'=>'Die Domain ist nicht mehr unzugeordnet oder existiert nicht.']);
 
         return redirect()->route('domain-customer.index')->with('status','Domain wurde dem Kunden zugeordnet.');

@@ -18,9 +18,7 @@ class RechnungenOhneSteuerController extends Controller
         $date = Carbon::createFromFormat('Y-m-d', $validated['ab']);
 
         $rows = DB::connection('sqlsrv_accountings')->table('tblRechnung as r')
-            ->whereRaw('r.datRechnungsDatum >= DATEFROMPARTS(?,?,?)', [
-                $date->year, $date->month, $date->day,
-            ])
+            ->whereDate('r.datRechnungsDatum', '>=', $date->toDateString())
             ->where('r.fBetrag', '>', 0)
             ->where('r.fSteuer', '=', 0)
             ->select(

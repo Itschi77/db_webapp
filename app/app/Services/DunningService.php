@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,7 @@ class DunningService
     {
         $now = CarbonImmutable::now('Europe/Berlin')->startOfDay();
         $db = DB::connection('sqlsrv_accountings');
+        $grammar = $db->getQueryGrammar();
 
         $base = $db->table('tblRechnung as r')
             ->join('tblAuftrag as a', 'a.intAufNr', '=', 'r.intAufNr')
@@ -19,7 +21,9 @@ class DunningService
                 $join->on('ra.intID', '=', 'a.intAnschriftID')
                     ->on('ra.intKID', '=', 'a.intKID');
             })
-            ->whereRaw('ISNULL(r.boolBezahlt,0)=0')
+            ->where(function ($query) {
+                $query->whereNull('r.boolBezahlt')->orWhere('r.boolBezahlt', 0);
+            })
             ->select([
                 'r.intID', 'r.intRechNr', 'r.intAufNr', 'a.intKID',
                 'r.datRechnungsDatum', 'r.datFaelligkeitsDatum',
@@ -41,15 +45,22 @@ class DunningService
         } elseif ($status === 'due') {
             $base->whereNotNull('r.datFaelligkeitsDatum')->whereDate('r.datFaelligkeitsDatum', '<=', $now->toDateString());
         } elseif ($status === 'disputed') {
-            $base->whereRaw('ISNULL(r.bolRechnungStrittig,0)=1');
+            $base->where('r.bolRechnungStrittig', true);
         } elseif ($status === 'followup') {
-            $base->whereRaw('ISNULL(r.bolRechnungStrittig,0)=1')
+            $base->where('r.bolRechnungStrittig', true)
                 ->whereNotNull('r.datRechnungStrittigWiedervorlage')
                 ->whereDate('r.datRechnungStrittigWiedervorlage', '<=', $now->toDateString());
         }
 
         if (array_key_exists('stage', $filters) && $filters['stage'] !== null && $filters['stage'] !== '' && ctype_digit((string) $filters['stage'])) {
-            $base->whereRaw('ISNULL(r.intMahnstufe,0)=?', [(int) $filters['stage']]);
+            $stage = (int) $filters['stage'];
+            if ($stage === 0) {
+                $base->where(function ($query) {
+                    $query->whereNull('r.intMahnstufe')->orWhere('r.intMahnstufe', 0);
+                });
+            } else {
+                $base->where('r.intMahnstufe', $stage);
+            }
         }
         if (!empty($filters['q'])) {
             $q = trim((string) $filters['q']);
@@ -71,11 +82,16 @@ class DunningService
         $customerIds = $invoices->getCollection()->pluck('intKID')->filter()->unique()->values();
         $customerLocks = collect();
         if ($customerIds->isNotEmpty()) {
+            $locked = $grammar->wrap('lr.datKundeGesperrtAm');
+            $unlocked = $grammar->wrap('lr.datKundensperrungAufgehobenAm');
+            $lockedAlias = $grammar->wrap('lockedAt');
+            $unlockedAlias = $grammar->wrap('unlockedAt');
             $customerLocks = $db->table('tblRechnung as lr')
                 ->join('tblAuftrag as la', 'la.intAufNr', '=', 'lr.intAufNr')
                 ->whereIn('la.intKID', $customerIds)
                 ->groupBy('la.intKID')
-                ->selectRaw('la.intKID, MAX(lr.datKundeGesperrtAm) AS lockedAt, MAX(lr.datKundensperrungAufgehobenAm) AS unlockedAt')
+                ->select('la.intKID')
+                ->selectRaw("MAX({$locked}) AS {$lockedAlias}, MAX({$unlocked}) AS {$unlockedAlias}")
                 ->get()->keyBy('intKID');
         }
 
@@ -83,20 +99,30 @@ class DunningService
             $row = $this->decorate($row, $now);
             if ($lock = $customerLocks->get($row->intKID)) {
                 $row->isLocked = $lock->lockedAt
-                    && (!$lock->unlockedAt || CarbonImmutable::parse($lock->lockedAt)->gt(CarbonImmutable::parse($lock->unlockedAt)));
+                    && (!$lock->unlockedAt || LegacyDbDate::parse($lock->lockedAt)->gt(LegacyDbDate::parse($lock->unlockedAt)));
             }
             return $row;
         }));
 
+        $due = $grammar->wrap('r.datFaelligkeitsDatum');
+        $disputed = $grammar->wrap('r.bolRechnungStrittig');
+        $followup = $grammar->wrap('r.datRechnungStrittigWiedervorlage');
+        $gross = $grammar->wrap('r.fRechnungsbetrag');
+        $paid = $grammar->wrap('r.fBezahlterBetrag');
+        $credit = $grammar->wrap('r.fGutschrift');
+        $writtenOff = $grammar->wrap('r.fVerlustabschreibungsBetrag');
+
         $summary = $db->table('tblRechnung as r')
             ->join('tblAuftrag as a', 'a.intAufNr', '=', 'r.intAufNr')
-            ->whereRaw('ISNULL(r.boolBezahlt,0)=0')
+            ->where(function ($query) {
+                $query->whereNull('r.boolBezahlt')->orWhere('r.boolBezahlt', 0);
+            })
             ->selectRaw(
-                'COUNT(*) AS open_count,
-                 SUM(CASE WHEN r.datFaelligkeitsDatum < CAST(GETDATE() AS date) THEN 1 ELSE 0 END) AS overdue_count,
-                 SUM(CASE WHEN ISNULL(r.bolRechnungStrittig,0)=1 THEN 1 ELSE 0 END) AS disputed_count,
-                 SUM(CASE WHEN ISNULL(r.bolRechnungStrittig,0)=1 AND r.datRechnungStrittigWiedervorlage <= CAST(GETDATE() AS date) THEN 1 ELSE 0 END) AS followup_count,
-                 SUM(CASE WHEN r.datFaelligkeitsDatum < CAST(GETDATE() AS date) THEN CASE WHEN ISNULL(r.fRechnungsbetrag,0)-ISNULL(r.fBezahlterBetrag,0)-ISNULL(r.fGutschrift,0)-ISNULL(r.fVerlustabschreibungsBetrag,0)>0 THEN ISNULL(r.fRechnungsbetrag,0)-ISNULL(r.fBezahlterBetrag,0)-ISNULL(r.fGutschrift,0)-ISNULL(r.fVerlustabschreibungsBetrag,0) ELSE 0 END ELSE 0 END) AS overdue_amount'
+                "COUNT(*) AS open_count,
+                 SUM(CASE WHEN {$due} < CAST(CURRENT_TIMESTAMP AS date) THEN 1 ELSE 0 END) AS overdue_count,
+                 SUM(CASE WHEN COALESCE(CAST({$disputed} AS INTEGER),0)=1 THEN 1 ELSE 0 END) AS disputed_count,
+                 SUM(CASE WHEN COALESCE(CAST({$disputed} AS INTEGER),0)=1 AND {$followup} <= CAST(CURRENT_TIMESTAMP AS date) THEN 1 ELSE 0 END) AS followup_count,
+                 SUM(CASE WHEN {$due} < CAST(CURRENT_TIMESTAMP AS date) THEN CASE WHEN COALESCE({$gross},0)-COALESCE({$paid},0)-COALESCE({$credit},0)-COALESCE({$writtenOff},0)>0 THEN COALESCE({$gross},0)-COALESCE({$paid},0)-COALESCE({$credit},0)-COALESCE({$writtenOff},0) ELSE 0 END ELSE 0 END) AS overdue_amount"
             )->first();
 
         return [
@@ -104,6 +130,8 @@ class DunningService
             'summary' => $summary,
             'status' => $status,
             'writesEnabled' => (bool) config('dunning.writes_enabled'),
+            'mailExternalEnabled' => (bool) config('dunning.mail.external_delivery_enabled', false),
+            'mailForcedRecipient' => trim((string) config('dunning.mail.force_recipient', '')),
             'now' => $now,
         ];
     }
@@ -126,7 +154,7 @@ class DunningService
         );
 
         $due = $row->datFaelligkeitsDatum
-            ? CarbonImmutable::parse($row->datFaelligkeitsDatum, 'Europe/Berlin')->startOfDay()
+            ? LegacyDbDate::parse($row->datFaelligkeitsDatum, 'Europe/Berlin')->startOfDay()
             : null;
         $row->daysOverdue = ($due && $due->lt($now)) ? (int) $due->diffInDays($now) : 0;
         $row->isOverdue = $due?->lt($now) ?? false;
@@ -151,7 +179,7 @@ class DunningService
         }
         if ((bool) ($row->bolRechnungStrittig ?? false)) {
             $followup = $row->datRechnungStrittigWiedervorlage
-                ? CarbonImmutable::parse($row->datRechnungStrittigWiedervorlage)->startOfDay()
+                ? LegacyDbDate::parse($row->datRechnungStrittigWiedervorlage)->startOfDay()
                 : null;
             return [null, $followup, 'Rechnung ist als strittig markiert.'];
         }
@@ -160,30 +188,37 @@ class DunningService
         }
 
         $current = (int) ($row->intMahnstufe ?? 0);
-        $due = CarbonImmutable::parse($row->datFaelligkeitsDatum)->startOfDay();
+        $due = LegacyDbDate::parse($row->datFaelligkeitsDatum)->startOfDay();
 
         if ($current <= 0) {
-            $date = $due->addDays((int) config('dunning.first_reminder_after_due_days', 7));
+            $date = $due->addDays((int) config('dunning.first_reminder_after_due_days', 3));
             return $now->gte($date)
                 ? [1, $date, 'Erste Mahnstufe ist fällig.']
                 : [null, $date, 'Wartefrist bis zur ersten Mahnstufe läuft.'];
         }
         if ($current === 1 && $row->datMahnung1Am) {
-            $date = CarbonImmutable::parse($row->datMahnung1Am)->startOfDay()
-                ->addDays((int) config('dunning.second_reminder_after_days', 14));
+            $date = LegacyDbDate::parse($row->datMahnung1Am)->startOfDay()
+                ->addDays((int) config('dunning.second_reminder_after_days', 7));
             return $now->gte($date)
                 ? [2, $date, 'Zweite Mahnstufe ist fällig.']
                 : [null, $date, 'Wartefrist nach Mahnung 1 läuft.'];
         }
         if ($current === 2 && $row->datMahnung2Am) {
-            $date = CarbonImmutable::parse($row->datMahnung2Am)->startOfDay()
-                ->addDays((int) config('dunning.third_reminder_after_days', 14));
+            $date = LegacyDbDate::parse($row->datMahnung2Am)->startOfDay()
+                ->addDays((int) config('dunning.third_reminder_after_days', 7));
             return $now->gte($date)
                 ? [3, $date, 'Dritte Mahnstufe ist fällig.']
                 : [null, $date, 'Wartefrist nach Mahnung 2 läuft.'];
         }
+        if ($current === 3 && $row->datMahnung3Am) {
+            $date = LegacyDbDate::parse($row->datMahnung3Am)->startOfDay()
+                ->addDays((int) config('dunning.fourth_reminder_after_days', 7));
+            return $now->gte($date)
+                ? [4, $date, 'Leistungsverweigerung ist fällig.']
+                : [null, $date, 'Wartefrist nach Mahnung 3 läuft.'];
+        }
 
-        return [null, null, $current >= 3 ? 'Höchste automatische Mahnstufe erreicht.' : 'Mahnhistorie ist unvollständig.'];
+        return [null, null, $current >= 4 ? 'Höchste Mahnstufe erreicht.' : 'Mahnhistorie ist unvollständig.'];
     }
 
     private function lockedFromRow(object $row): bool
@@ -194,7 +229,7 @@ class DunningService
         if (!$row->datKundensperrungAufgehobenAm) {
             return true;
         }
-        return CarbonImmutable::parse($row->datKundeGesperrtAm)
-            ->gt(CarbonImmutable::parse($row->datKundensperrungAufgehobenAm));
+        return LegacyDbDate::parse($row->datKundeGesperrtAm)
+            ->gt(LegacyDbDate::parse($row->datKundensperrungAufgehobenAm));
     }
 }

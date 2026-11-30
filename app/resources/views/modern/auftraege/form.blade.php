@@ -7,10 +7,11 @@
 <form method="post" action="{{ $id ? route('kunden.auftraege.update',[$kunde->intID,$id]) : route('kunden.auftraege.store',$kunde->intID) }}">@csrf @if($id) @method('PUT') @endif
 <div class="grid">
 <div class="field"><label>Kunde</label><input value="#{{ $kunde->intID }} {{ $kunde->strName }}" disabled></div>
+<div class="field"><label>Angenommen von</label><input value="{{ $auftrag->strAngenommenVon ?? '' }}" readonly title="Wird bei neuen Aufträgen automatisch aus dem angemeldeten AD-Benutzer übernommen."></div>
 <div class="field"><label>Rechnungsanschrift *</label><select name="intAnschriftID" required><option value="">Bitte wählen</option>@foreach($anschriften as $a)<option value="{{ $a->intID }}" @selected(old('intAnschriftID',$auftrag->intAnschriftID ?? null)==$a->intID)>{{ $a->strName }} · {{ $a->strStrasse }} {{ $a->strPLZ }} {{ $a->strOrt }}</option>@endforeach</select></div>
 <div class="field"><label>Erfassungsdatum</label><input type="date" name="datErfassungsdatum" value="{{ old('datErfassungsdatum',isset($auftrag->datErfassungsdatum)?date('Y-m-d',strtotime($auftrag->datErfassungsdatum)):'') }}" required></div>
 <div class="field"><label>Fakturieren ab</label><input type="date" name="datFakturierAb" value="{{ old('datFakturierAb',isset($auftrag->datFakturierAb)?date('Y-m-d',strtotime($auftrag->datFakturierAb)):'') }}" required></div>
-<div class="field"><label>Storniert ab</label><input type="date" name="datStorniereAb" value="{{ old('datStorniereAb',!empty($auftrag->datStorniereAb)?date('Y-m-d',strtotime($auftrag->datStorniereAb)):'') }}"></div>
+<div class="field"><label>Letztes Fakturierungsdatum</label><input type="date" name="datStorniereAb" value="{{ old('datStorniereAb',!empty($auftrag->datStorniereAb)?date('Y-m-d',strtotime($auftrag->datStorniereAb)):'') }}"></div>
 <div class="field"><label>Zahlungsbedingung</label><select name="intZahlungsbedingungID"><option value="">Keine</option>@foreach($zahlungsbedingungen as $z)<option value="{{ $z->intID }}" @selected(old('intZahlungsbedingungID',$auftrag->intZahlungsbedingungID ?? null)==$z->intID)>{{ $z->strBezeichnung }}</option>@endforeach</select></div>
 <div class="field" style="grid-column:1/-1"><label>Beschreibung</label><textarea name="strBeschreibung">{{ old('strBeschreibung',$auftrag->strBeschreibung ?? '') }}</textarea></div>
 <div class="field" style="grid-column:1/-1"><label>Abrechnungshinweis</label><input name="strAbrechnungshinweis" value="{{ old('strAbrechnungshinweis',$auftrag->strAbrechnungshinweis ?? '') }}"></div>
@@ -20,11 +21,17 @@
 <label><input style="width:auto" type="checkbox" name="boolEmailRechnung" value="1" @checked(old('boolEmailRechnung',$auftrag->boolEmailRechnung ?? 0))> E-Mail-Rechnung</label>
 <label><input style="width:auto" type="checkbox" name="boolLastschriftErzeugen" value="1" @checked(old('boolLastschriftErzeugen',$auftrag->boolLastschriftErzeugen ?? 0))> Lastschrift</label>
 <label><input style="width:auto" type="checkbox" name="boolDauerlastschrift" value="1" @checked(old('boolDauerlastschrift',$auftrag->boolDauerlastschrift ?? 0))> Dauerlastschrift</label>
-<label><input style="width:auto" type="checkbox" name="boolRechnungstool" value="1" @checked(old('boolRechnungstool',$auftrag->boolRechnungstool ?? 0))> Rechnungstool</label>
+<label><input style="width:auto" type="checkbox" name="boolRechnungstool" value="1" @checked(old('boolRechnungstool',$auftrag->boolRechnungstool ?? 0))> Turnusabrechnung (Monat/Quartal/Jahr)</label>
 <label><input style="width:auto" type="checkbox" name="boolVoraus" value="1" @checked(old('boolVoraus',$auftrag->boolVoraus ?? 0))> Vorausberechnung</label>
 <label><input style="width:auto" type="checkbox" name="boolDomainrechnung" value="1" @checked(old('boolDomainrechnung',$auftrag->boolDomainrechnung ?? 0))> Domainrechnung</label>
 <label><input style="width:auto" type="checkbox" name="boolSponsoring" value="1" @checked(old('boolSponsoring',$auftrag->boolSponsoring ?? 0))> Sponsoring</label>
 <label><input style="width:auto" type="checkbox" name="boolEingefroren" value="1" @checked(old('boolEingefroren',$auftrag->boolEingefroren ?? 0))> Eingefroren</label>
+</div>
+<h3>Abrechnungsinformationen</h3><div class="grid">
+<div class="field"><label>1. Quartal</label><input name="datErstesQuartal" placeholder="TT.MM." value="{{ old('datErstesQuartal',$auftrag->datErstesQuartal ?? '') }}"></div>
+<div class="field"><label>2. Quartal</label><input name="datZweitesQuartal" placeholder="TT.MM." value="{{ old('datZweitesQuartal',$auftrag->datZweitesQuartal ?? '') }}"></div>
+<div class="field"><label>3. Quartal</label><input name="datDrittesQuartal" placeholder="TT.MM." value="{{ old('datDrittesQuartal',$auftrag->datDrittesQuartal ?? '') }}"></div>
+<div class="field"><label>4. Quartal</label><input name="datViertesQuartal" placeholder="TT.MM." value="{{ old('datViertesQuartal',$auftrag->datViertesQuartal ?? '') }}"></div>
 </div>
 <h3>Skonto</h3><div class="grid">
 <div class="field"><label>Stufe 1 Tage</label><input type="number" min="0" name="intSkonto1Tage" value="{{ old('intSkonto1Tage',$auftrag->intSkonto1Tage ?? 0) }}" required></div><div class="field"><label>Stufe 1 %</label><input type="number" min="0" step="0.1" name="dezSkonto1Prozent" value="{{ old('dezSkonto1Prozent',$auftrag->dezSkonto1Prozent ?? 0) }}" required></div>

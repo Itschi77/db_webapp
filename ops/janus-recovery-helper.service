@@ -1,0 +1,21 @@
+[Unit]
+Description=JANUS Break-Glass Recovery Helper
+After=network-online.target sssd.service nginx.service
+Wants=network-online.target
+Requires=sssd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /srv/dbapp/ops/janus-recovery-helper.py
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/etc/nginx /srv/dbapp/run/janus-recovery
+RestrictAddressFamilies=AF_UNIX AF_INET
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

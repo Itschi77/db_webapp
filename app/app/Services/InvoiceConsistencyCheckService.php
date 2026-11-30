@@ -95,16 +95,10 @@ class InvoiceConsistencyCheckService
                 $builder->whereNull('a.boolSponsoring')
                     ->orWhere('a.boolSponsoring', 0);
             })
-            ->whereRaw(
-                'a.datFakturierAb < DATEADD(day, 1, DATEFROMPARTS(?, ?, ?))',
-                [$to->year, $to->month, $to->day],
-            )
+            ->whereDate('a.datFakturierAb', '<=', $to->toDateString())
             ->where(function ($builder) use ($from) {
                 $builder->whereNull('a.datStorniereAb')
-                    ->orWhereRaw(
-                        'a.datStorniereAb > DATEFROMPARTS(?, ?, ?)',
-                        [$from->year, $from->month, $from->day],
-                    );
+                    ->orWhereDate('a.datStorniereAb', '>', $from->toDateString());
             });
 
         return match ($type) {
@@ -131,10 +125,7 @@ class InvoiceConsistencyCheckService
             })
             ->where(function ($builder) use ($now) {
                 $builder->whereNull('a.datStorniereAb')
-                    ->orWhereRaw(
-                        'a.datStorniereAb > DATEFROMPARTS(?, ?, ?)',
-                        [$now->year, $now->month, $now->day],
-                    );
+                    ->orWhereDate('a.datStorniereAb', '>', $now->toDateString());
             });
 
         return (clone $active)

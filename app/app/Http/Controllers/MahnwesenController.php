@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\DunningLetterService;
+use App\Services\DunningMailService;
 use App\Services\DunningService;
 use App\Services\DunningWriteService;
 use Carbon\CarbonImmutable;
@@ -25,7 +26,7 @@ class MahnwesenController extends Controller
     public function letter(Request $request, int $rechnung, DunningLetterService $letters)
     {
         $data = $request->validate([
-            'stage'=>['required','integer','between:1,3'],
+            'stage'=>['required','integer','between:1,4'],
             'fee'=>['nullable','numeric','min:0','max:1000'],
         ]);
         try {
@@ -40,10 +41,25 @@ class MahnwesenController extends Controller
         ]);
     }
 
+    public function sendMail(Request $request, int $rechnung, DunningMailService $mail)
+    {
+        $data = $request->validate([
+            'stage' => ['required', 'integer', 'between:1,4'],
+        ]);
+
+        try {
+            $result = $mail->send($rechnung, (int) $data['stage'], $this->actor($request));
+            $prefix = $result['externalDelivery'] ? '' : 'TEST: ';
+            return back()->with('status', $prefix.'Mahnung zur Rechnung '.$result['invoiceNumber'].' wurde per E-Mail an '.$result['recipient'].' gesendet.');
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['dunning' => $e->getMessage()]);
+        }
+    }
+
     public function reminder(Request $request, int $rechnung, DunningWriteService $writes)
     {
         $data=$request->validate([
-            'stage'=>['required','integer','between:1,3'],
+            'stage'=>['required','integer','between:1,4'],
             'fee'=>['nullable','numeric','min:0','max:1000'],
         ]);
         try {

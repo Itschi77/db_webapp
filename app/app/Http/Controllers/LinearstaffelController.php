@@ -37,7 +37,7 @@ class LinearstaffelController extends Controller
     public function store(Request $request)
     {
         $data = $this->validated($request);
-        $data['rowguid'] = DB::raw('NEWID()');
+        $data['rowguid'] = (string) \Illuminate\Support\Str::uuid();
         $id = DB::connection('sqlsrv_accountings')->table('tblLinearStaffel')->insertGetId($data,'intID');
         return redirect()->route('linearstaffeln.edit',$id)->with('status','Linearstaffel angelegt.');
     }

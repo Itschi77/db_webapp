@@ -32,12 +32,26 @@ use App\Http\Controllers\RechnungsanschriftController;
 use App\Http\Controllers\RechnungController;
 use App\Http\Controllers\RechnungslaufController;
 use App\Http\Controllers\RechnungenOhneSteuerController;
+use App\Http\Controllers\RecoveryAdminController;
 use App\Http\Controllers\StaffelgruppeController;
 use App\Http\Controllers\SmsZugangController;
 use App\Http\Controllers\WiedervorlageController;
 use App\Http\Controllers\ZeittarifController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+
+Route::prefix('notfall-admin')->name('recovery.')->group(function () {
+    Route::get('/login', [RecoveryAdminController::class, 'loginForm'])->name('login');
+    Route::post('/login', [RecoveryAdminController::class, 'login'])->name('login.submit');
+
+    Route::middleware('recovery.access')->group(function () {
+        Route::get('/', [RecoveryAdminController::class, 'index'])->name('index');
+        Route::post('/logout', [RecoveryAdminController::class, 'logout'])->name('logout');
+        Route::post('/keytab-sync', [RecoveryAdminController::class, 'sync'])->name('sync');
+        Route::post('/nginx-reload', [RecoveryAdminController::class, 'reloadNginx'])->name('nginx.reload');
+        Route::post('/authz-test', [RecoveryAdminController::class, 'authz'])->name('authz');
+    });
+});
 
 Route::middleware('admin.access')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'index'])->name('index');
@@ -47,7 +61,18 @@ Route::middleware('admin.access')->prefix('admin')->name('admin.')->group(functi
     Route::put('/connections/{profile}', [AdminController::class, 'update'])->name('connections.update');
     Route::post('/connections/{profile}/test', [AdminController::class, 'test'])->name('connections.test');
     Route::post('/connections/{profile}/test-mail', [AdminController::class, 'testMail'])->name('connections.test-mail');
+    Route::post('/invoice-mail-template', [AdminController::class, 'updateInvoiceMailTemplate'])->name('invoice-mail-template.update');
+    Route::post('/cutover-write-lock', [AdminController::class, 'toggleCutoverWriteLock'])->name('cutover-write-lock');
+    Route::post('/database-backend/switch', [AdminController::class, 'switchDatabaseBackend'])->name('database-backend.switch');
+    Route::get('/database-refresh/progress', [AdminController::class, 'databaseRefreshProgress'])->name('database-refresh.progress');
+    Route::post('/database-refresh/start', [AdminController::class, 'startDatabaseRefresh'])->name('database-refresh.start');
     Route::post('/backups', [AdminController::class, 'backup'])->name('backups.create');
+    Route::post('/janus-backups/settings', [AdminController::class, 'saveJanusBackupSettings'])->name('janus-backups.settings');
+    Route::post('/janus-backups/test-target', [AdminController::class, 'testJanusBackupTarget'])->name('janus-backups.test-target');
+    Route::post('/janus-backups/start', [AdminController::class, 'startJanusBackup'])->name('janus-backups.start');
+    Route::get('/janus-backups/progress', [AdminController::class, 'janusBackupProgress'])->name('janus-backups.progress');
+    Route::delete('/visitenkarten/{filename}', [AdminController::class, 'deleteVcard'])->where('filename', '[A-Za-z0-9._-]+\\.vcf')->name('vcards.delete');
+    Route::delete('/visitenkarten', [AdminController::class, 'deleteAllVcards'])->name('vcards.delete-all');
     Route::get('/logs/{filename}', [AdminController::class, 'log'])->name('logs.show');
 });
 
@@ -120,6 +145,7 @@ Route::post('/anbindungen', [AnbindungController::class, 'globalStore'])->name('
 Route::get('/anbindungen/{anbindung}/edit', [AnbindungController::class, 'globalEdit'])->name('anbindungen.edit');
 Route::put('/anbindungen/{anbindung}', [AnbindungController::class, 'globalUpdate'])->name('anbindungen.update');
 Route::get('/auftraege', [AuftragController::class, 'all'])->name('auftraege.index');
+Route::get('/auftraege/neu', [AuftragController::class, 'chooseCustomer'])->name('auftraege.create');
 Route::get('/branchen-auswertung', [BranchenAuswertungController::class, 'index'])->name('branchen-auswertung.index');
 Route::get('/branchen-auswertung/export', [BranchenAuswertungController::class, 'export'])->name('branchen-auswertung.export');
 Route::get('/wiedervorlagen', [WiedervorlageController::class, 'index'])->name('wiedervorlagen.index');
@@ -127,18 +153,26 @@ Route::get('/fremdaccounting', [FremdaccountingController::class, 'index'])->nam
 Route::get('/rechnungslauf', [RechnungslaufController::class, 'index'])->name('rechnungslauf.index');
 Route::get('/rechnungslauf/export', [RechnungslaufController::class, 'export'])->name('rechnungslauf.export');
 Route::get('/fakturierung', [FakturierungController::class, 'index'])->middleware('invoice.access')->name('fakturierung.index');
+Route::post('/fakturierung/classic-auswahl', [FakturierungController::class, 'saveClassicListSelection'])->middleware('invoice.access')->name('fakturierung.classic-selection');
+Route::post('/fakturierung/classic-naechster', [FakturierungController::class, 'nextClassicInvoice'])->middleware('invoice.access')->name('fakturierung.classic-next');
 Route::get('/fakturierung/dokumentvorschau', [FakturierungController::class, 'documentPreview'])->middleware('invoice.access')->name('fakturierung.document-preview');
+Route::get('/fakturierung/word-vorschau', [FakturierungController::class, 'wordPreview'])->middleware('invoice.access')->name('fakturierung.word-preview');
+Route::post('/fakturierung/korrigierte-pdf', [FakturierungController::class, 'uploadCorrectedPdf'])->middleware('invoice.access')->name('fakturierung.corrected-pdf.upload');
+Route::delete('/fakturierung/korrigierte-pdf', [FakturierungController::class, 'clearCorrectedPdf'])->middleware('invoice.access')->name('fakturierung.corrected-pdf.clear');
 Route::get('/fakturierung/e-rechnung.xml', [FakturierungController::class, 'einvoiceXml'])->middleware('invoice.access')->name('fakturierung.einvoice.xml');
 Route::get('/fakturierung/zugferd-vorschau.pdf', [FakturierungController::class, 'zugferdPreview'])->middleware('invoice.access')->name('fakturierung.einvoice.zugferd');
 Route::post('/fakturierung/dokumentbearbeitung', [FakturierungController::class, 'saveDocumentEdit'])->middleware('invoice.access')->name('fakturierung.document-edit.save');
 Route::delete('/fakturierung/dokumentbearbeitung', [FakturierungController::class, 'clearDocumentEdit'])->middleware('invoice.access')->name('fakturierung.document-edit.clear');
 Route::post('/fakturierung/rechnung-erzeugen', [FakturierungController::class, 'commitInvoice'])->middleware('invoice.access')->name('fakturierung.commit');
+Route::get('/fakturierung/rechnungen/{rechnung}/email', [FakturierungController::class, 'invoiceMailPrompt'])->middleware('invoice.access')->name('fakturierung.mail-prompt');
+Route::post('/fakturierung/rechnungen/{rechnung}/email', [FakturierungController::class, 'sendInvoiceMail'])->middleware('invoice.access')->name('fakturierung.mail-send');
 Route::get('/rechnungen-ohne-ust', [RechnungenOhneSteuerController::class, 'index'])->name('rechnungen-ohne-ust.index');
 Route::get('/lastschriften', [LastschriftController::class, 'index'])->name('lastschriften.index');
 Route::post('/lastschriften/bezahlt', [LastschriftController::class, 'markPaid'])->name('lastschriften.mark-paid');
 Route::middleware('invoice.access')->prefix('fakturierung/mahnwesen')->name('mahnwesen.')->group(function () {
     Route::get('/', [MahnwesenController::class, 'index'])->name('index');
     Route::get('/rechnungen/{rechnung}/schreiben', [MahnwesenController::class, 'letter'])->name('letter');
+    Route::post('/rechnungen/{rechnung}/email', [MahnwesenController::class, 'sendMail'])->name('mail');
     Route::post('/rechnungen/{rechnung}/mahnen', [MahnwesenController::class, 'reminder'])->name('reminder');
     Route::post('/rechnungen/{rechnung}/strittig', [MahnwesenController::class, 'dispute'])->name('dispute');
     Route::post('/rechnungen/{rechnung}/strittig-aufheben', [MahnwesenController::class, 'clearDispute'])->name('dispute.clear');
@@ -152,6 +186,8 @@ Route::get('/produkte/{produkt}/edit', [ProduktController::class, 'edit'])->name
 Route::put('/produkte/{produkt}', [ProduktController::class, 'update'])->name('produkte.update');
 Route::get('/rechnungen', [RechnungController::class, 'index'])->name('rechnungen.index');
 Route::get('/rechnungen/{rechnung}', [RechnungController::class, 'show'])->name('rechnungen.show');
+Route::post('/rechnungen/{rechnung}/bezahlt', [RechnungController::class, 'markPaid'])->name('rechnungen.mark-paid');
+Route::post('/rechnungen/{rechnung}/offen', [RechnungController::class, 'markUnpaid'])->name('rechnungen.mark-unpaid');
 Route::get('/rechnungen/{rechnung}/datei', [RechnungController::class, 'file'])->name('rechnungen.file');
 Route::get('/ipv4-reverse', [Ipv4ReverseController::class, 'index'])->name('ipv4-reverse.index');
 Route::get('/domain-eintragen', [DomainCreateController::class, 'create'])->name('domain-create.create');
@@ -173,6 +209,7 @@ Route::get('/domainkonditionen/{domainkondition}/edit', [DomainkonditionControll
 Route::put('/domainkonditionen/{domainkondition}', [DomainkonditionController::class, 'update'])->name('domainkonditionen.update');
 Route::get('/datev', [DatevController::class, 'index'])->name('datev.index');
 Route::get('/datev/rechnungen', [DatevController::class, 'rechnungen'])->name('datev.rechnungen');
+Route::get('/datev/rechnungen/pdf', [DatevController::class, 'rechnungenPdf'])->name('datev.rechnungen.pdf');
 Route::get('/datev/produkte', [DatevController::class, 'produkte'])->name('datev.produkte');
 Route::get('/datev/kunden', [DatevController::class, 'kunden'])->name('datev.kunden');
 Route::get('/datev/kunden-ohne-datev', [DatevController::class, 'kundenOhneDatev'])->name('datev.kunden-ohne');
@@ -182,13 +219,18 @@ Route::get('/handbuch', [DocumentationController::class, 'handbook'])->name('doc
 Route::get('/rechnungstool-handbuch', [DocumentationController::class, 'invoiceHandbook'])->name('documentation.invoice-handbook');
 Route::get('/sql-wiki', [DocumentationController::class, 'sqlWiki'])->name('documentation.sql-wiki');
 Route::get('/testprotokoll', [DocumentationController::class, 'testProtocol'])->name('documentation.test-protocol');
+Route::get('/todos', [DocumentationController::class, 'todos'])->name('documentation.todos');
+Route::get('/janus-db-dokumentation', [DocumentationController::class, 'janusDb'])->name('documentation.janus-db');
 Route::get('/dokumentation/{document}/pdf', [DocumentationController::class, 'pdf'])
-    ->whereIn('document', ['migration', 'handbook', 'invoice-handbook', 'sql-wiki', 'test-protocol'])
+    ->whereIn('document', ['migration', 'handbook', 'invoice-handbook', 'sql-wiki', 'test-protocol', 'todos', 'janus-db'])
     ->name('documentation.pdf');
 
 Route::get('/kunden', [KundeController::class, 'index'])->name('kunden.index');
 Route::get('/kunden/neu', [KundeController::class, 'create'])->name('kunden.create');
 Route::post('/kunden', [KundeController::class, 'store'])->name('kunden.store');
+Route::get('/kunden/{kunde}/ordnerauswahl', [KundeController::class, 'folderPicker'])->name('kunden.folder-picker');
+Route::put('/kunden/{kunde}/kundenordner', [KundeController::class, 'updateFolder'])->name('kunden.folder.update');
+Route::post('/kunden/{kunde}/visitenkarte', [KundeController::class, 'exportVcard'])->name('kunden.vcard.export');
 
 Route::get('/kunden/{kunde}/ansprechpartner/neu', [AnsprechpartnerController::class, 'create'])->name('kunden.ansprechpartner.create');
 Route::post('/kunden/{kunde}/ansprechpartner', [AnsprechpartnerController::class, 'store'])->name('kunden.ansprechpartner.store');

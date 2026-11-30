@@ -214,9 +214,11 @@
     <a href="{{ route('documentation.migration') }}" target="_blank" rel="noopener">Technische Doku</a>
     <a href="{{ route('documentation.handbook') }}" target="_blank" rel="noopener">Benutzerhandbuch</a>
     <a href="{{ route('documentation.invoice-handbook') }}" target="_blank" rel="noopener">Handbuch Rechnungstool</a>
-    @if($adCanAdmin ?? false)<a href="{{ route('admin.index') }}">Administration</a>@endif
+    @if($adCanAdmin ?? false)<a href="{{ route('admin.index') }}" target="_blank" rel="noopener" data-db-inline="1">Administration ↗</a>@endif
     <a href="{{ route('documentation.sql-wiki') }}" target="_blank" rel="noopener">SQL-Statement-Wiki</a>
     <a href="{{ route('documentation.test-protocol') }}" target="_blank" rel="noopener">Testprotokoll</a>
+    <a href="{{ route('documentation.todos') }}" target="_blank" rel="noopener">Offene Punkte / TODOs</a>
+    <a href="{{ route('documentation.janus-db') }}" target="_blank" rel="noopener">JANUS-DB / PostgreSQL</a>
 </div>
 
 <div class="window">
@@ -263,7 +265,7 @@
                         Auftragsverwaltung
                     </a>
 
-                    <a class="menu-button" href="{{ route('rechnungslauf.index') }}">
+                    <a class="menu-button" data-db-inline="1" href="{{ route('rechnungslauf.index') }}">
                         Export Rechnungslauf (XLSX)
                     </a>
 
@@ -473,5 +475,5 @@
 
 </div>
 
-<script src="{{ asset('js/db-window-manager.js') }}?v=20260918-2"></script></body>
+<script src="{{ asset('js/db-window-manager.js') }}?v=20261009-1"></script></body>
 </html>

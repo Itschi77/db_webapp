@@ -39,11 +39,11 @@ body{font:12px Tahoma,Arial;background:#d9d9d9;margin:0;padding:8px;color:#111}.
 <div style="margin-top:6px"><a class="button" href="{{ route('kunden.show',$kunde->intID) }}">Kunde öffnen</a></div></div>
 <div class="group"><div class="group-title">Auftrag</div>
 <div class="order-note">Dieses Feld muss über die ID der Auftragsposition mit der Anbindung verknüpft werden, da sonst das Accounting nicht funktioniert.</div>
-<div class="subrow"><span>ID der Auftragsposition:</span><input class="plain-readonly" type="text" value="{{ $position->intID }}" readonly></div>
-<div style="text-align:right;margin:4px 0 7px"><a class="button" href="{{ route('kunden.auftraege.positionen.edit',[$kunde->intID,$auftrag->intAufNr,$position->intID]) }}">Position öffnen</a></div>
+<div class="subrow"><span>ID der Auftragsposition:</span><input type="number" min="1" name="intAuftragsPos" value="{{ old('intAuftragsPos',$position->intID) }}" required></div>
+<div class="note" style="margin:3px 0 7px">Bei Domain-Accounting kann hier die ID einer neuen Domain-Konditionsposition desselben Kunden eingetragen werden. Die neue Position muss Staffeltyp 5 besitzen.</div>
+<div style="text-align:right;margin:4px 0 7px"><a class="button" href="{{ route('kunden.auftraege.positionen.edit',[$kunde->intID,$auftrag->intAufNr,$position->intID]) }}">Aktuelle Position öffnen</a></div>
 <div class="subrow"><span>ID des Auftrags:</span><div class="readonly-filter" tabindex="0" data-filter-field="order_id" data-filter-value="{{ $auftrag->intAufNr }}">{{ $auftrag->intAufNr }}</div></div>
 <div style="text-align:right;margin-top:4px"><a class="button" href="{{ route('kunden.auftraege.show',[$kunde->intID,$auftrag->intAufNr]) }}">Auftrag öffnen</a></div></div></div>
-<input type="hidden" name="intAuftragsPos" value="{{ $position->intID }}">
 @else
 <div class="line"><span>ID der Auftragsposition:</span><input type="number" min="1" name="intAuftragsPos" value="{{ old('intAuftragsPos',$anbindung->intAuftragsPos ?? '') }}" required></div>
 @endif

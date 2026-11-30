@@ -45,14 +45,124 @@ class InvoiceEInvoiceServiceTest extends TestCase
         );
     }
 
-    public function test_negative_invoice_row_is_blocked_for_einvoice(): void
+    public function test_zero_vat_reverse_charge_is_valid_when_reason_is_explicit(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $row = $document['testRun']['documentRows']->first();
+        $row->description = 'Beratungsleistung. Reverse Charge. Steuerschuldnerschaft des Leistungsempfängers.';
+        $row->taxRate = 0.0;
+        $row->tax = 0.0;
+        $document['testRun']['tax'] = 0.0;
+        $document['testRun']['gross'] = 100.0;
+
+        $readiness = $service->readiness($document, InvoiceEInvoiceService::FORMAT_ZUGFERD);
+        $this->assertTrue($readiness['ready'], $readiness['issues']->implode(' '));
+
+        $result = $service->buildXml(
+            $document,
+            2026001998,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_ZUGFERD,
+        );
+
+        $this->assertTrue($result['validation']['xsd_valid']);
+        $this->assertTrue($result['validation']['semantic_valid']);
+        $this->assertStringContainsString('Reverse Charge', $result['xml']);
+    }
+
+    public function test_zero_vat_without_explicit_reason_is_blocked(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $row = $document['testRun']['documentRows']->first();
+        $row->taxRate = 0.0;
+        $row->tax = 0.0;
+        $document['testRun']['tax'] = 0.0;
+        $document['testRun']['gross'] = 100.0;
+
+        $readiness = $service->readiness($document, InvoiceEInvoiceService::FORMAT_ZUGFERD);
+
+        $this->assertFalse($readiness['ready']);
+        $this->assertTrue(
+            $readiness['issues']->contains(fn ($issue) => str_contains($issue, '0 % USt.'))
+        );
+    }
+
+    public function test_discount_row_is_emitted_as_en16931_allowance(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $document['testRun']['documentRows']->push((object) [
+            'positionId' => 1,
+            'kind' => 'Rabatt',
+            'description' => '10,00 % Rabatt für diese Auftragsposition',
+            'net' => -10.0,
+            'taxRate' => 19.0,
+            'tax' => -1.9,
+        ]);
+        $document['testRun']['net'] = 90.0;
+        $document['testRun']['tax'] = 17.1;
+        $document['testRun']['gross'] = 107.1;
+
+        $result = $service->buildXml(
+            $document,
+            2026001997,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_ZUGFERD,
+        );
+
+        $this->assertTrue($result['validation']['xsd_valid']);
+        $this->assertTrue($result['validation']['semantic_valid']);
+        $this->assertStringContainsString('10,00 % Rabatt', $result['xml']);
+        $this->assertStringContainsString('95', $result['xml']);
+    }
+
+    public function test_pure_negative_document_is_emitted_as_credit_note(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $document['testRun']['documentRows'] = collect([
+            (object) [
+                'positionId' => 2,
+                'kind' => 'Korrektur',
+                'description' => 'Storno zur Rechnung 2026001165',
+                'net' => -20.0,
+                'taxRate' => 19.0,
+                'tax' => -3.8,
+            ],
+        ]);
+        $document['testRun']['net'] = -20.0;
+        $document['testRun']['tax'] = -3.8;
+        $document['testRun']['gross'] = -23.8;
+
+        $readiness = $service->readiness($document, InvoiceEInvoiceService::FORMAT_ZUGFERD);
+        $this->assertTrue($readiness['ready'], $readiness['issues']->implode(' '));
+
+        $result = $service->buildXml(
+            $document,
+            2026001996,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_ZUGFERD,
+        );
+
+        $this->assertTrue($result['validation']['xsd_valid']);
+        $this->assertTrue($result['validation']['semantic_valid']);
+        $this->assertStringContainsString('>381<', $result['xml']);
+        $this->assertStringContainsString('2026001165', $result['xml']);
+    }
+
+    public function test_negative_non_discount_row_is_blocked_for_einvoice(): void
     {
         $service = app(InvoiceEInvoiceService::class);
         $document = $this->document();
         $document['testRun']['documentRows']->push((object) [
             'positionId' => 2,
-            'kind' => 'Rabatt',
-            'description' => 'Unmodellierter Rabatt',
+            'kind' => 'Korrektur',
+            'description' => 'Erstattung aus Vorausberechnung',
             'net' => -10.0,
             'taxRate' => 19.0,
             'tax' => -1.9,
@@ -65,7 +175,7 @@ class InvoiceEInvoiceServiceTest extends TestCase
 
         $this->assertFalse($readiness['ready']);
         $this->assertTrue(
-            $readiness['issues']->contains(fn ($issue) => str_contains($issue, 'Negative Dokumentzeilen'))
+            $readiness['issues']->contains(fn ($issue) => str_contains($issue, 'kein eindeutig modellierter Rabatt'))
         );
     }
 

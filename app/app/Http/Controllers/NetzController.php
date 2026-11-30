@@ -45,7 +45,7 @@ class NetzController extends Controller
     public function store(Request $request)
     {
         $data=$this->validatedData($request);
-        $data['rowguid']=DB::raw('NEWID()');
+        $data['rowguid']=(string) \Illuminate\Support\Str::uuid();
         $id=DB::connection('sqlsrv_accountings')->table('tblAnbindungNetze')->insertGetId($data,'intID');
         return session('frontend_mode','classic')==='modern'
             ? redirect()->route('netze.edit',$id)->with('status','Netz angelegt.')

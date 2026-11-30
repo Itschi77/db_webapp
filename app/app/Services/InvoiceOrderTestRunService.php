@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -100,9 +101,12 @@ class InvoiceOrderTestRunService
 
         $documentRows = $this->documentRows($invoiceRows, $datevByPosition);
         $status = $issues->isNotEmpty() ? 'blocked' : ($invoiceRows->isEmpty() ? 'nothing_to_invoice' : 'ready');
-        $dueDate = $payment ? $invoiceDate->addDays((int) $payment->intAnzahlTage) : null;
+        // Alttool-Parität: Versand-, Fälligkeits- und Skontofristen basieren auf dem Tag
+        // der Rechnungserzeugung (VB: Today), nicht auf einem ggf. abweichenden Rechnungsdatum.
+        $dispatchDate = CarbonImmutable::today('Europe/Berlin');
+        $dueDate = $payment ? $dispatchDate->addDays((int) $payment->intAnzahlTage) : null;
         $paymentText = $this->paymentText($payment, $preview, $dueDate, $address);
-        $skonto = $this->skonto($order, $preview, $invoiceDate);
+        $skonto = $this->skonto($order, $preview, $dispatchDate);
         $fulfillment = $this->fulfillmentPlan($order, $address, $payment, $preview, $dueDate, $skonto);
         foreach ($fulfillment['issues'] as $issue) {
             $issues->push($issue);
@@ -114,7 +118,7 @@ class InvoiceOrderTestRunService
 
         return $this->result(
             $status, $issues, $warnings, $customer, $address, $payment, $preview, $invoiceDate,
-            $dueDate, $invoiceRows, $documentRows, $skonto, $order, $paymentText, $fulfillment
+            $dueDate, $invoiceRows, $documentRows, $skonto, $order, $paymentText, $fulfillment, $dispatchDate
         );
     }
 
@@ -201,12 +205,12 @@ class InvoiceOrderTestRunService
             return 'Storno/Teilstorno; der Erstattungsbetrag ist bei zukünftigen Zahlungen zu berücksichtigen.';
         }
         if ($net == 0.0) {
-            return 'Nullrechnung; sie dient in der Regel nur zur Information.';
+            return 'Nullrechnungen werden in der Regel nur zu Ihrer Information erstellt.';
         }
         if ((bool) $payment->boolIstBankeinzug) {
             $iban = trim((string) ($address->strIBAN ?? ''));
             $masked = $iban !== '' ? $this->maskIban($iban) : 'nicht hinterlegt';
-            return 'Bankeinzug zum '.($dueDate?->format('d.m.Y') ?? '–').' · IBAN '.$masked;
+            return 'SEPA-Lastschrift zum '.($dueDate?->format('d.m.Y') ?? '–').' · IBAN '.$masked;
         }
         if ((bool) $payment->boolIstZahlungsziel && $dueDate) {
             return 'Zahlbar ohne Abzug bis zum '.$dueDate->format('d.m.Y').'.';
@@ -226,7 +230,8 @@ class InvoiceOrderTestRunService
     private function result(
         string $status, $issues, $warnings, $customer, $address, $payment, array $preview,
         CarbonImmutable $invoiceDate, ?CarbonImmutable $dueDate = null, $invoiceRows = null,
-        $documentRows = null, $skonto = null, $order = null, string $paymentText = '', ?array $fulfillment = null
+        $documentRows = null, $skonto = null, $order = null, string $paymentText = '', ?array $fulfillment = null,
+        ?CarbonImmutable $dispatchDate = null
     ): array {
         return [
             'status' => $status,
@@ -242,6 +247,7 @@ class InvoiceOrderTestRunService
             'payment' => $payment,
             'order' => $order,
             'invoiceDate' => $invoiceDate,
+            'dispatchDate' => $dispatchDate ?? CarbonImmutable::today('Europe/Berlin'),
             'dueDate' => $dueDate,
             'invoiceRows' => $invoiceRows ?? collect(),
             'documentRows' => $documentRows ?? collect(),
@@ -270,27 +276,30 @@ class InvoiceOrderTestRunService
         $paper = (bool) $order->boolPapierrechnung;
         $email = (bool) $order->boolEmailRechnung;
         $emailAddress = trim((string) ($address?->strEmail ?? ''));
+        $emailRecipients = $this->emailRecipients($emailAddress);
 
         if (! $paper && ! $email) {
             $issues->push('Es ist weder Papier- noch E-Mail-Versand aktiviert.');
         }
-        if ($email && ! filter_var($emailAddress, FILTER_VALIDATE_EMAIL)) {
-            $issues->push('E-Mail-Versand ist aktiviert, aber die Rechnungsanschrift enthält keine gültige E-Mail-Adresse.');
+        if ($email && ($emailRecipients === [] || collect($emailRecipients)->contains(fn ($recipient) => ! filter_var($recipient, FILTER_VALIDATE_EMAIL)))) {
+            $issues->push('E-Mail-Versand ist aktiviert, aber die Rechnungsanschrift enthält keine gültige E-Mail-Adresse bzw. Empfängerliste.');
         }
 
         $bankDebit = (bool) ($payment?->boolIstBankeinzug ?? false);
         if ($bankDebit && ! (bool) $order->boolLastschriftErzeugen) {
             $warnings->push('Die Zahlungsbedingung ist Bankeinzug, das Auftragsmerkmal „Lastschrift erzeugen“ ist jedoch nicht gesetzt.');
         }
-        $sepa = $bankDebit && (bool) ($address?->boolSEPA ?? false) && $gross > 0;
-        if ($bankDebit && $gross > 0 && ! (bool) ($address?->boolSEPA ?? false)) {
-            $issues->push('Bankeinzug ist vorgesehen, aber SEPA ist an der Rechnungsanschrift nicht aktiviert.');
+        $sepaFlag = (bool) ($address?->boolSEPA ?? false);
+        $sepa = $bankDebit && $gross > 0;
+
+        if ($bankDebit && $gross > 0 && ! $sepaFlag) {
+            $warnings->push('Historischer Lastschriftfall ohne gesetztes SEPA-Kennzeichen. Das Alttool behandelte Lastschrift über die Zahlungsbedingung; bitte Stammdaten bei Gelegenheit prüfen.');
         }
         if ($sepa && ! $this->hasBankDetails($address)) {
-            $issues->push('Für den SEPA-Einzug fehlen IBAN oder vollständige Kontodaten.');
+            $issues->push('Für den Lastschrifteinzug fehlen IBAN oder vollständige Kontodaten.');
         }
         if ($sepa && trim((string) ($address?->strInhaber ?? '')) === '') {
-            $warnings->push('Für den SEPA-Einzug ist kein abweichender Kontoinhaber hinterlegt; verwendet wird der Rechnungsempfänger.');
+            $warnings->push('Für den Lastschrifteinzug ist kein abweichender Kontoinhaber hinterlegt; verwendet wird der Rechnungsempfänger.');
         }
 
         $sequence = null;
@@ -299,7 +308,7 @@ class InvoiceOrderTestRunService
                 $sequence = 'OOFF';
             } elseif ((bool) ($address?->boolErstlastschrift ?? false)) {
                 $sequence = 'FRST';
-            } elseif ($order->datStorniereAb && $dueDate && CarbonImmutable::parse($order->datStorniereAb)->lte($dueDate)) {
+            } elseif ($order->datStorniereAb && $dueDate && LegacyDbDate::parse($order->datStorniereAb)->lte($dueDate)) {
                 $sequence = 'FNAL';
             } else {
                 $sequence = 'RCUR';
@@ -334,6 +343,18 @@ class InvoiceOrderTestRunService
             'bankDebit' => false, 'sepa' => false, 'sepaSequence' => null, 'debitAmount' => 0.0,
             'dueDate' => null, 'issues' => collect(), 'warnings' => collect(),
         ];
+    }
+
+    private function emailRecipients(string $value): array
+    {
+        if (trim($value) === '') {
+            return [];
+        }
+
+        return array_values(array_filter(
+            array_map('trim', preg_split('/[;,]+/', $value) ?: []),
+            static fn (string $recipient): bool => $recipient !== '',
+        ));
     }
 
     private function hasBankDetails(?object $address): bool

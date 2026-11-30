@@ -11,9 +11,9 @@ use Throwable;
 class SqlServerBackupService
 {
     private const DATABASES = [
-        'accountings' => 'sqlsrv_accountings',
-        'domains' => 'sqlsrv_domains',
-        'topsnetdb_safe' => 'sqlsrv_topsnetdb_safe',
+        'accountings' => 'mssql_accountings',
+        'domains' => 'mssql_domains',
+        'topsnetdb_safe' => 'mssql_topsnetdb_safe',
     ];
 
     public function status(): array
@@ -82,7 +82,7 @@ class SqlServerBackupService
 
     public function recentBackups(int $limit = 20): array
     {
-        $connection = DB::connection('sqlsrv_accountings');
+        $connection = DB::connection('mssql_accountings');
 
         $rows = $connection->select(
             "SELECT TOP {$limit}

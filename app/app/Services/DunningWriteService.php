@@ -14,7 +14,7 @@ class DunningWriteService
     public function applyReminder(int $invoiceId, int $stage, float $additionalFee, string $actor): void
     {
         $this->guard();
-        if (!in_array($stage, [1,2,3], true)) {
+        if (!in_array($stage, [1,2,3,4], true)) {
             throw new RuntimeException('Ungültige Mahnstufe.');
         }
         if ($additionalFee < 0 || $additionalFee > 1000) {
@@ -34,20 +34,22 @@ class DunningWriteService
                 throw new RuntimeException('Strittige Rechnungen können nicht gemahnt werden.');
             }
             $current = (int) ($row->intMahnstufe ?? 0);
-            if ($stage !== $current + 1 || $stage > 3) {
-                throw new RuntimeException('Mahnstufen müssen in der Reihenfolge 1 bis 3 gebucht werden.');
+            if ($stage !== $current + 1 || $stage > 4) {
+                throw new RuntimeException('Mahnstufen müssen in der Reihenfolge 1 bis 4 gebucht werden.');
             }
             $checked = $this->dunning->decorate($row);
             if ((int) ($checked->nextStage ?? 0) !== $stage) {
                 throw new RuntimeException('Diese Mahnstufe ist nach den hinterlegten Fristen noch nicht fällig.');
             }
 
-            $dateField = 'datMahnung'.$stage.'Am';
-            $db->table('tblRechnung')->where('intID', $invoiceId)->update([
+            $values = [
                 'intMahnstufe' => $stage,
-                $dateField => CarbonImmutable::now('Europe/Berlin')->startOfDay(),
                 'fMahngebührenAufgelaufen' => round((float) ($row->fMahngebührenAufgelaufen ?? 0) + $additionalFee, 2),
-            ]);
+            ];
+            if ($stage <= 3) {
+                $values['datMahnung'.$stage.'Am'] = CarbonImmutable::now('Europe/Berlin')->format('Ymd');
+            }
+            $db->table('tblRechnung')->where('intID', $invoiceId)->update($values);
         });
 
         Log::notice('Dunning reminder applied', compact('invoiceId','stage','additionalFee','actor'));
@@ -59,7 +61,7 @@ class DunningWriteService
         DB::connection('sqlsrv_accountings')->table('tblRechnung')->where('intID', $invoiceId)->update([
             'bolRechnungStrittig' => 1,
             'strRechnungStrittigGrund' => $reason,
-            'datRechnungStrittigWiedervorlage' => $followup->startOfDay(),
+            'datRechnungStrittigWiedervorlage' => $followup->format('Ymd'),
         ]);
         Log::notice('Invoice marked disputed', compact('invoiceId','reason','followup','actor'));
     }
@@ -79,15 +81,23 @@ class DunningWriteService
     {
         $this->guard();
         $db = DB::connection('sqlsrv_accountings');
-        $ids = $db->table('tblRechnung as r')
+
+        $openInvoices = $db->table('tblRechnung as r')
             ->join('tblAuftrag as a','a.intAufNr','=','r.intAufNr')
-            ->where('a.intKID',$customerId)->whereRaw('ISNULL(r.boolBezahlt,0)=0')
-            ->pluck('r.intID');
+            ->where('a.intKID',$customerId)
+            ->whereRaw('COALESCE(r.boolBezahlt,0)=0');
+
+        $highestStage = (int) ((clone $openInvoices)->max('r.intMahnstufe') ?? 0);
+        if ($highestStage < 4) {
+            throw new RuntimeException('Kundensperre ist erst nach Mahnstufe 4 zulässig.');
+        }
+
+        $ids = (clone $openInvoices)->pluck('r.intID');
         $count = $db->table('tblRechnung')->whereIn('intID',$ids)->update([
-            'datKundeGesperrtAm' => CarbonImmutable::now('Europe/Berlin')->startOfDay(),
+            'datKundeGesperrtAm' => CarbonImmutable::now('Europe/Berlin')->format('Ymd'),
             'datKundensperrungAufgehobenAm' => null,
         ]);
-        Log::notice('Customer dunning lock set', compact('customerId','count','actor'));
+        Log::notice('Customer dunning lock set', compact('customerId','count','actor','highestStage'));
         return $count;
     }
 
@@ -97,10 +107,10 @@ class DunningWriteService
         $db = DB::connection('sqlsrv_accountings');
         $ids = $db->table('tblRechnung as r')
             ->join('tblAuftrag as a','a.intAufNr','=','r.intAufNr')
-            ->where('a.intKID',$customerId)->whereRaw('ISNULL(r.boolBezahlt,0)=0')
+            ->where('a.intKID',$customerId)->whereRaw('COALESCE(r.boolBezahlt,0)=0')
             ->pluck('r.intID');
         $count = $db->table('tblRechnung')->whereIn('intID',$ids)->update([
-            'datKundensperrungAufgehobenAm' => CarbonImmutable::now('Europe/Berlin')->startOfDay(),
+            'datKundensperrungAufgehobenAm' => CarbonImmutable::now('Europe/Berlin')->format('Ymd'),
         ]);
         Log::notice('Customer dunning lock cleared', compact('customerId','count','actor'));
         return $count;

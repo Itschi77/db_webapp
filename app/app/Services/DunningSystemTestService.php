@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -137,7 +138,7 @@ class DunningSystemTestService
             return $this->caseResult('wiedervorlage', 'Wiedervorlage', 'missing', 'Keine fällige Wiedervorlage vorhanden.');
         }
 
-        $followup = CarbonImmutable::parse($row->datRechnungStrittigWiedervorlage)->startOfDay();
+        $followup = LegacyDbDate::parse($row->datRechnungStrittigWiedervorlage)->startOfDay();
         $ok = $followup->lte(CarbonImmutable::now('Europe/Berlin')->startOfDay())
             && (bool) $row->bolRechnungStrittig;
 
@@ -156,8 +157,8 @@ class DunningSystemTestService
     {
         $row = DB::connection('sqlsrv_accountings')->table('tblRechnung as r')
             ->join('tblAuftrag as a', 'a.intAufNr', '=', 'r.intAufNr')
-            ->whereRaw('ISNULL(r.boolBezahlt,0)=0')
-            ->whereRaw('ISNULL(r.bolRatenzahlung,0)=1')
+            ->whereRaw('COALESCE(r.boolBezahlt,0)=0')
+            ->where('r.bolRatenzahlung', true)
             ->select('r.*', 'a.intKID')
             ->orderByDesc('r.intRechNr')
             ->first();
@@ -185,7 +186,7 @@ class DunningSystemTestService
     {
         $row = DB::connection('sqlsrv_accountings')->table('tblRechnung as r')
             ->join('tblAuftrag as a', 'a.intAufNr', '=', 'r.intAufNr')
-            ->whereRaw('ISNULL(r.boolBezahlt,0)=0')
+            ->whereRaw('COALESCE(r.boolBezahlt,0)=0')
             ->whereNotNull('r.datKundeGesperrtAm')
             ->where(function ($q) {
                 $q->whereNull('r.datKundensperrungAufgehobenAm')
@@ -205,7 +206,7 @@ class DunningSystemTestService
             'kundensperre',
             'Kundensperre',
             $row->isLocked ? 'passed' : 'failed',
-            'Kunde '.$row->intKID.' ist seit '.CarbonImmutable::parse($row->datKundeGesperrtAm)->format('d.m.Y').' gesperrt.',
+            'Kunde '.$row->intKID.' ist seit '.LegacyDbDate::parse($row->datKundeGesperrtAm)->format('d.m.Y').' gesperrt.',
             (int) $row->intID,
             (int) $row->intRechNr,
             (int) $row->intKID,

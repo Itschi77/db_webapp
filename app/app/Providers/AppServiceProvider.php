@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\AdminConnectionProfile;
+use App\Models\AdminDatabaseBackendState;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Throwable;
@@ -17,31 +18,105 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         try {
-            if (! Schema::hasTable('admin_connection_profiles')) {
+            if (Schema::hasTable('admin_connection_profiles')) {
+                foreach (AdminConnectionProfile::where('active', true)->where('last_test_status', 'ok')->get() as $profile) {
+                    $this->applyAdminConnection($profile);
+                }
+            }
+        } catch (Throwable $e) {
+            report($e);
+            // Environment configuration remains the safe fallback if the app DB is unavailable.
+        }
+
+        $this->prepareDatabaseAliases();
+        $this->applyStoredDatabaseBackendOverrides();
+        $this->applyDatabaseBackendRouting();
+    }
+
+    private function applyStoredDatabaseBackendOverrides(): void
+    {
+        try {
+            if (! Schema::hasTable('admin_database_backend_states')) {
                 return;
             }
 
-            foreach (AdminConnectionProfile::where('active', true)->where('last_test_status', 'ok')->get() as $profile) {
-                $this->applyAdminConnection($profile);
+            $states = AdminDatabaseBackendState::query()->get(['database', 'backend']);
+        } catch (Throwable $e) {
+            report($e);
+            return;
+        }
+
+        foreach ($states as $state) {
+            if (! in_array($state->database, ['accountings', 'domains', 'topsnetdb_safe'], true)) {
+                continue;
             }
-        } catch (Throwable) {
-            // Environment configuration remains the safe fallback if the app DB is unavailable.
+            if (! in_array($state->backend, ['sqlserver', 'postgres'], true)) {
+                throw new \RuntimeException("Ungültiges gespeichertes JANUS-DB-Backend für {$state->database}: {$state->backend}");
+            }
+
+            config(["janus_database.backend.{$state->database}" => $state->backend]);
+        }
+    }
+
+    private function prepareDatabaseAliases(): void
+    {
+        $aliases = [
+            'sqlsrv_accountings' => 'mssql_accountings',
+            'sqlsrv_domains' => 'mssql_domains',
+            'sqlsrv_topsnetdb_safe' => 'mssql_topsnetdb_safe',
+        ];
+
+        foreach ($aliases as $source => $alias) {
+            config(["database.connections.{$alias}" => config("database.connections.{$source}")]);
+        }
+    }
+
+    private function applyDatabaseBackendRouting(): void
+    {
+        $routes = [
+            'accountings' => ['logical' => 'sqlsrv_accountings', 'pgsql' => 'pgsql_accountings'],
+            'domains' => ['logical' => 'sqlsrv_domains', 'pgsql' => 'pgsql_domains'],
+            'topsnetdb_safe' => ['logical' => 'sqlsrv_topsnetdb_safe', 'pgsql' => 'pgsql_topsnetdb_safe'],
+        ];
+
+        foreach ($routes as $database => $route) {
+            $backend = config("janus_database.backend.{$database}", 'sqlserver');
+
+            if ($backend === 'sqlserver') {
+                continue;
+            }
+
+            if ($backend !== 'postgres') {
+                throw new \RuntimeException("Ungültiges JANUS-DB-Backend für {$database}: {$backend}");
+            }
+
+            config([
+                "database.connections.{$route['logical']}" => config("database.connections.{$route['pgsql']}"),
+            ]);
         }
     }
 
     private function applyAdminConnection(AdminConnectionProfile $profile): void
     {
         $databaseMap = [
-            'sql.accountings' => 'sqlsrv_accountings',
-            'sql.domains' => 'sqlsrv_domains',
-            'sql.topsnetdb_safe' => 'sqlsrv_topsnetdb_safe',
+            'sql.accountings' => ['connection' => 'sqlsrv_accountings', 'type' => 'sqlserver', 'default_port' => 1433],
+            'sql.domains' => ['connection' => 'sqlsrv_domains', 'type' => 'sqlserver', 'default_port' => 1433],
+            'sql.topsnetdb_safe' => ['connection' => 'sqlsrv_topsnetdb_safe', 'type' => 'sqlserver', 'default_port' => 1433],
+            'pgsql.accountings' => ['connection' => 'pgsql_accountings', 'type' => 'postgres', 'default_port' => 5432],
+            'pgsql.domains' => ['connection' => 'pgsql_domains', 'type' => 'postgres', 'default_port' => 5432],
+            'pgsql.topsnetdb_safe' => ['connection' => 'pgsql_topsnetdb_safe', 'type' => 'postgres', 'default_port' => 5432],
         ];
 
-        if (isset($databaseMap[$profile->key]) && $profile->type === 'sqlserver') {
-            $connection = $databaseMap[$profile->key];
+        if (isset($databaseMap[$profile->key])) {
+            $target = $databaseMap[$profile->key];
+            if ($profile->type !== $target['type']) {
+                return;
+            }
+
+            $connection = $target['connection'];
             config([
                 "database.connections.{$connection}.host" => $profile->host,
-                "database.connections.{$connection}.port" => $profile->port ?: 1433,
+                "database.connections.{$connection}.port" => $profile->port ?: $target['default_port'],
                 "database.connections.{$connection}.database" => $profile->database,
                 "database.connections.{$connection}.username" => $profile->username,
                 "database.connections.{$connection}.password" => $profile->secret,

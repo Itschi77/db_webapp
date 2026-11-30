@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\LegacyDbDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -39,7 +40,7 @@ class InvoiceHistoricalParityService
         }
 
         $dates = $stored->pluck('BerechnetZum')->filter()->map(
-            fn ($date) => CarbonImmutable::parse($date)->startOfDay()
+            fn ($date) => LegacyDbDate::parse($date)->startOfDay()
         );
         $from = $dates->min();
         $to = $dates->max()->endOfDay();
@@ -60,7 +61,7 @@ class InvoiceHistoricalParityService
         $preview = $this->calculator->calculate($order, $positions, $from, $to, true, true);
         $storedByKey = $stored->keyBy(fn ($row) => $this->key(
             $row->intAufPosID,
-            CarbonImmutable::parse($row->BerechnetZum),
+            LegacyDbDate::parse($row->BerechnetZum),
         ));
         $replayedByKey = $preview['rows']
             ->filter(fn ($row) => $row->calculationDate && $row->net !== null)
@@ -74,7 +75,7 @@ class InvoiceHistoricalParityService
             $oldTax = round((float) $old->fSteuern * (1 - ($discountPercent / 100)), 2);
             $new = $replayedByKey->get($this->key(
                 $old->intAufPosID,
-                CarbonImmutable::parse($old->BerechnetZum),
+                LegacyDbDate::parse($old->BerechnetZum),
             ));
             $newNet = $new ? round((float) $new->net, 2) : null;
             $newTax = $new ? round((float) $new->tax, 2) : null;
