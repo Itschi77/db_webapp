@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\AdminConnectionProfile;
 use App\Models\AdminInvoiceMailLog;
+use App\Services\InvoiceStorageService;
+use App\Support\LegacyDbDate;
 use App\Models\Kunde;
 use App\Models\Zahlungsbedingung;
 use Carbon\Carbon;
@@ -54,8 +56,11 @@ class RechnungController extends Controller
             ->where('invoice_number', (int) $rechnung->intRechNr)
             ->orderByDesc('sent_at')
             ->get();
+        $invoiceDate = LegacyDbDate::parse($rechnung->datRechnungsDatum);
+        $hasXRechnungXml = app(InvoiceStorageService::class)
+            ->existingXmlPath((int) $rechnung->intRechNr, $invoiceDate) !== null;
         $mode = session('frontend_mode','classic');
-        return view($mode.'.rechnungen.show', compact('rechnung','auftrag','kunde','zahlungsbedingung','mailLogs'));
+        return view($mode.'.rechnungen.show', compact('rechnung','auftrag','kunde','zahlungsbedingung','mailLogs','hasXRechnungXml'));
     }
     public function markPaid(Request $request, int $rechnung)
     {
@@ -180,6 +185,27 @@ class RechnungController extends Controller
         return back()->with(
             'status',
             'Rechnung '.$result['invoice_number'].' wurde wieder auf offen gesetzt. Bezahldatum und bezahlter Betrag wurden zurückgesetzt.'
+        );
+    }
+
+    public function xml(int $rechnung, InvoiceStorageService $storage)
+    {
+        $record = DB::connection('sqlsrv_accountings')->table('tblRechnung')->where('intID', $rechnung)->first();
+        abort_unless($record, 404);
+
+        $path = $storage->existingXmlPath(
+            (int) $record->intRechNr,
+            LegacyDbDate::parse($record->datRechnungsDatum),
+        );
+        abort_unless($path, 404, 'Für diese Rechnung ist keine XRechnungs-XML in der Rechnungsablage vorhanden.');
+
+        return response()->download(
+            $path,
+            (int) $record->intRechNr.'.xrechnung.xml',
+            [
+                'Content-Type' => 'application/xml; charset=UTF-8',
+                'X-Content-Type-Options' => 'nosniff',
+            ],
         );
     }
 

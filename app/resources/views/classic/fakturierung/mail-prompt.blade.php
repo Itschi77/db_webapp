@@ -14,6 +14,10 @@ body{font-family:Tahoma,Arial,sans-serif;background:#d9d9d9;margin:0;padding:18p
 <div class="row"><strong>Kunde / Rechnungsanschrift:</strong> {{ $address->strName ?? '–' }}</div>
 <div class="row"><strong>Versandart:</strong> Papier {{ $paper ? 'ja' : 'nein' }} · E-Mail {{ $email ? 'ja' : 'nein' }}</div>
 <div class="row"><strong>PDF:</strong> Die erzeugte Rechnung liegt bereits in der Rechnungsablage.</div>
+@if($hasXRechnungXml)
+<div class="info"><strong>XRechnung:</strong> Für diese Rechnung wurde eine validierte XML-Datei erzeugt und in der Rechnungsablage gespeichert.</div>
+<div class="actions"><a class="btn primary" href="{{ $invoiceXmlUrl }}" download>XRechnung XML herunterladen</a></div>
+@endif
 
 @if($paper)
 <div class="info"><strong>Postversand:</strong> Die Rechnung ist als Papierrechnung vorgesehen. PDF öffnen und anschließend über den normalen Druckdialog drucken.</div>

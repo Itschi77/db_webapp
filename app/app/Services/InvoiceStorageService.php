@@ -76,6 +76,25 @@ class InvoiceStorageService
         ];
     }
 
+    public function existingXmlPath(int $invoiceNumber, CarbonImmutable $invoiceDate): ?string
+    {
+        $profile = $this->profile();
+        $pdfRelative = $this->relativePath($profile, $invoiceNumber, $invoiceDate);
+        $xmlRelative = preg_replace('/\.pdf$/i', '.xrechnung.xml', $pdfRelative);
+        if (!is_string($xmlRelative) || $xmlRelative === $pdfRelative) {
+            return null;
+        }
+
+        $base = realpath($profile->host);
+        $path = realpath(rtrim($profile->host, '/').'/'.$xmlRelative);
+
+        if (!$base || !$path || !str_starts_with($path, $base.DIRECTORY_SEPARATOR) || !is_file($path) || !is_readable($path)) {
+            return null;
+        }
+
+        return $path;
+    }
+
     public function delete(string $relativePath): void
     {
         Storage::disk('rechnungen')->delete($relativePath);

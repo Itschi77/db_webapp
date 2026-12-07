@@ -14,6 +14,7 @@ use App\Services\InvoiceHistoricalParityService;
 use App\Services\InvoiceMailService;
 use App\Services\InvoiceNumberSimulationService;
 use App\Services\InvoiceOfficePdfService;
+use App\Services\InvoiceStorageService;
 use App\Services\InvoiceOrderTestRunService;
 use App\Services\InvoicePreviewCalculationService;
 use App\Services\InvoiceTemplatePdfService;
@@ -606,6 +607,11 @@ class FakturierungController extends Controller
             ->first();
         $mailFrom = trim((string) ($mailProfile?->options['from_address'] ?? $mailProfile?->username ?? ''));
         $mailFromName = trim((string) ($mailProfile?->options['from_name'] ?? ''));
+        $hasXRechnungXml = app(InvoiceStorageService::class)
+            ->existingXmlPath(
+                (int) $invoice->intRechNr,
+                \App\Support\LegacyDbDate::parse($invoice->datRechnungsDatum),
+            ) !== null;
 
         return view('classic.fakturierung.mail-prompt', [
             'invoice' => $invoice,
@@ -616,6 +622,8 @@ class FakturierungController extends Controller
             'mailFrom' => $mailFrom,
             'mailFromName' => $mailFromName,
             'invoiceFileUrl' => route('rechnungen.file', $invoice->intID),
+            'hasXRechnungXml' => $hasXRechnungXml,
+            'invoiceXmlUrl' => $hasXRechnungXml ? route('rechnungen.xml', $invoice->intID) : null,
             'returnUrl' => route('fakturierung.index', $returnParams),
         ]);
     }

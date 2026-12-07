@@ -189,6 +189,7 @@ Route::get('/rechnungen/{rechnung}', [RechnungController::class, 'show'])->name(
 Route::post('/rechnungen/{rechnung}/bezahlt', [RechnungController::class, 'markPaid'])->name('rechnungen.mark-paid');
 Route::post('/rechnungen/{rechnung}/offen', [RechnungController::class, 'markUnpaid'])->name('rechnungen.mark-unpaid');
 Route::get('/rechnungen/{rechnung}/datei', [RechnungController::class, 'file'])->name('rechnungen.file');
+Route::get('/rechnungen/{rechnung}/xrechnung.xml', [RechnungController::class, 'xml'])->middleware('invoice.access')->name('rechnungen.xml');
 Route::get('/ipv4-reverse', [Ipv4ReverseController::class, 'index'])->name('ipv4-reverse.index');
 Route::get('/domain-eintragen', [DomainCreateController::class, 'create'])->name('domain-create.create');
 Route::post('/domain-eintragen', [DomainCreateController::class, 'store'])->name('domain-create.store');

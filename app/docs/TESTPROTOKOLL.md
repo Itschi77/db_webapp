@@ -796,3 +796,18 @@ Die Rückmeldungen ab Excel-Zeile 38 wurden nach dem aktuellen Live-Refresh CARD
 **Offene Layoutpunkte Zeile 43/44:** Die Word-Vorlage enthält Segoe UI und den Aufbewahrungshinweis. Auf dem Linux-/LibreOffice-Renderer ist Segoe UI jedoch nicht installiert (fc-match fällt auf DejaVu Sans zurück); außerdem liegt der Footer als schwebendes Word-Textfeld/Shape vor. Word unter Windows rendert diese Konstruktion korrekt, LibreOffice nicht zuverlässig. Die Ursache ist damit bestätigt; eine belastbare Lösung erfordert entweder eine LibreOffice-taugliche Neuformatierung des Footers mit verfügbarer Schrift oder einen Windows-/Word-basierten Renderer.
 
 **Abschlussprüfung:** PHP-Syntax fehlerfrei, Blade-Cache erfolgreich, Papier-PDF HTTP 200 / application/pdf, Mehrfachempfänger-Test erfolgreich, PostgreSQL-Sequenzen mit Increment 2 bestätigt, vollständige Laravel-Suite **35 Tests / 124 Assertions erfolgreich**.
+
+
+## 27. Direkter XRechnungs-XML-Zugriff für die Buchhaltung (07.12.2026)
+
+Die Buchhaltung benötigt beim Nachberechnen direkten Zugriff auf die erzeugte XML für Kunde **4841 – German Institute of Development and Sustainability gGmbH (IDOS, ex DIE)**. Die verwendeten Rechnungsanschriften sind bereits als XRechnung markiert und enthalten die Leitweg-ID **992-01497-46**.
+
+Der produktive Rechnungsschreibpfad erzeugt für solche Rechnungen bereits eine XRechnung, validiert sie per XSD/EN16931/KoSIT und speichert sie neben der PDF in der zentralen Rechnungsablage als `<Rechnungsnummer>.xrechnung.xml`.
+
+Neu umgesetzt:
+- geschützte Downloadroute `/rechnungen/{id}/xrechnung.xml`,
+- Button **XRechnung XML herunterladen** in Classic und Modern auf der Rechnungsdetailseite,
+- derselbe Button direkt im Classic-Abschluss-/Versanddialog nach der Rechnungserzeugung,
+- der Button erscheint nur, wenn die XML-Datei tatsächlich in der Rechnungsablage vorhanden und lesbar ist.
+
+End-to-End-Test ohne Fachdatenänderung: Für eine bestehende Rechnung wurde kurzzeitig über denselben Storage-Service eine Test-XML abgelegt. Detailseite und Abschlussdialog zeigten den Downloadbutton; die Downloadroute lieferte HTTP 200, Content-Type `application/xml; charset=UTF-8` und einen passenden Dateinamen. Die Testdatei wurde unmittelbar danach wieder gelöscht. PHP-Syntax, Blade-Cache und vollständige Laravel-Suite blieben erfolgreich (**35 Tests / 124 Assertions**).
