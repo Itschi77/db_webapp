@@ -828,3 +828,24 @@ Die XRechnungslogik wurde nach Abstimmung mit der Buchhaltung von einer zwingend
 Test mit Auftrag 5012: Der Auftrag selbst ist fakturierbar. Ohne beide Referenzen wird jetzt korrekt nur die fehlende Käuferreferenz beanstandet. Zusätzlich wurde der XML-Aufbau rein lesend mit künstlichen Testwerten geprüft: Auswahl Leitweg-ID schrieb ausschließlich die Leitweg-ID in BT-10, Auswahl Käuferreferenz schrieb ausschließlich die Käuferreferenz in BT-10.
 
 Automatisierte Tests wurden um die Fälle beide leer, nur BT-10 und beide vorhanden mit expliziter Auswahl erweitert.
+
+## 29. Kerio-IMAP-Ablage für versendete Rechnungsmails und Admin-Testmails (09.12.2026)
+
+Der E-Mail-Versand über JANUS wurde um eine Kopie in den Gesendet-Ordner des Kerio-Postfachs ergänzt.
+
+- Rechnungsmails werden weiterhin regulär per SMTP versendet.
+- Nach erfolgreichem SMTP-Versand wird dieselbe vollständige MIME-Nachricht inklusive PDF-Anhang und gegebenenfalls XRechnung-XML per IMAPS in das Absenderpostfach kopiert.
+- JANUS verwendet dafür die bereits im SMTP-Profil hinterlegten Zugangsdaten.
+- Der Kerio-Gesendet-Ordner wird per IMAP automatisch ermittelt. Auf dem aktuellen System wurde der Ordner erfolgreich als Sent Items erkannt.
+- Schlägt nur die IMAP-Ablage fehl, wird die bereits versendete Rechnung nicht erneut verschickt. Stattdessen wird eine Warnung angezeigt und der Fehler protokolliert.
+- Dadurch wird ein unbeabsichtigter Doppelversand vermieden.
+- Die SMTP-Testmail im Adminbereich verwendet dieselbe IMAP-Ablage. Ein vollständiger Admin-Mailtest gilt erst dann als erfolgreich, wenn sowohl SMTP-Versand als auch die Kopie nach Kerio Sent Items erfolgreich waren.
+- Falls beim Admin-Test SMTP erfolgreich war, die IMAP-Kopie jedoch fehlschlägt, wird dies ausdrücklich so gemeldet.
+
+Technische Prüfung:
+- IMAPS-Verbindung zum Kerio-Server auf Port 993 erfolgreich.
+- Anmeldung mit dem bestehenden SMTP-Profil erfolgreich.
+- Sent-Ordner automatisch als Sent Items erkannt.
+- PHP-Syntaxprüfung der geänderten Mail- und Controller-Klassen erfolgreich.
+- Vollständige Laravel-Testsuite nach der Erweiterung: **37 Tests / 130 Assertions erfolgreich**.
+
