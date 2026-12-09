@@ -16,6 +16,7 @@ use App\Services\DunningSystemTestService;
 use App\Services\InvoiceEInvoiceSystemTestService;
 use App\Services\InvoiceEndToEndTestService;
 use App\Services\JanusBackupService;
+use App\Services\KerioSentCopyService;
 use App\Services\SqlServerBackupService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
@@ -529,18 +530,27 @@ class AdminController extends Controller
 
         try {
             $this->configureMailer($profile);
+            $sentMessage = null;
             Mail::mailer('smtp')->raw(
                 'Dies ist eine Testnachricht der DB-Webapp. Der SMTP-Versand wurde erfolgreich geprüft.',
-                function ($message) use ($profile, $data) {
+                function ($message) use ($profile, $data, &$sentMessage) {
                     $message->to($data['recipient'])
                         ->from(
                             (string) ($profile->options['from_address'] ?? $profile->username),
                             (string) ($profile->options['from_name'] ?? 'DB-Webapp')
                         )
                         ->subject('DB-Webapp: SMTP-Test erfolgreich');
+                    $sentMessage = $message->getSymfonyMessage();
                 }
             );
-            $message = 'SMTP-Anmeldung und Testversand an '.$data['recipient'].' waren erfolgreich.';
+
+            try {
+                $sentFolder = app(KerioSentCopyService::class)->append($profile, $sentMessage?->toString() ?? '');
+            } catch (Throwable $e) {
+                throw new \RuntimeException('SMTP-Versand war erfolgreich, aber die IMAP-Kopie in Kerio Gesendet ist fehlgeschlagen: '.$e->getMessage(), previous: $e);
+            }
+
+            $message = 'SMTP-Anmeldung, Testversand an '.$data['recipient'].' und IMAP-Kopie nach Kerio '.$sentFolder.' waren erfolgreich.';
             $profile->update([
                 'last_test_at' => now(), 'last_test_status' => 'ok', 'last_test_message' => $message,
                 'updated_by' => $request->attributes->get('ad_username'),
