@@ -643,8 +643,14 @@ class FakturierungController extends Controller
 
         $returnParams = session()->pull('invoice_classic_return.'.$rechnung, ['ansicht' => 'classic']);
 
-        return redirect()->route('fakturierung.index', $returnParams)
+        $redirect = redirect()->route('fakturierung.index', $returnParams)
             ->with('status', 'Rechnung '.$result['invoiceNumber'].' wurde per E-Mail an '.$result['recipient'].' gesendet. Nächster angehak­ter Auftrag kann abgerechnet werden.');
+
+        if (! empty($result['sentCopyWarning'])) {
+            $redirect->with('warning', $result['sentCopyWarning']);
+        }
+
+        return $redirect;
     }
 
     public function saveDocumentEdit(

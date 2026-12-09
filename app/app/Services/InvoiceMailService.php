@@ -14,6 +14,8 @@ use RuntimeException;
 
 class InvoiceMailService
 {
+    public function __construct(private KerioSentCopyService $sentCopy) {}
+
     public function send(int $invoiceNumber, ?string $actor = null): array
     {
         $invoice = DB::connection('sqlsrv_accountings')
@@ -127,9 +129,10 @@ class InvoiceMailService
         }
         $bodyText = strtr($bodyTemplate, $placeholders);
 
+        $sentMessage = null;
         Mail::mailer('smtp')->raw('', function ($message) use (
             $recipientList, $profile, $subject, $pdf, $invoiceNumber, $xml,
-            $bodyText, $externalEnabled, $intendedRecipient
+            $bodyText, $externalEnabled, $intendedRecipient, &$sentMessage
         ) {
             $inline = [];
             foreach ([
@@ -174,7 +177,23 @@ class InvoiceMailService
                     ['mime' => 'application/xml']
                 );
             }
+
+            $sentMessage = $message->getSymfonyMessage();
         });
+
+        $sentCopyFolder = null;
+        $sentCopyWarning = null;
+        try {
+            if ($sentMessage) {
+                $sentCopyFolder = $this->sentCopy->append($profile, $sentMessage->toString());
+            }
+        } catch (\Throwable $e) {
+            $sentCopyWarning = 'Die Rechnung wurde versendet, konnte aber nicht im Kerio-Ordner Gesendet gespeichert werden.';
+            Log::warning('Invoice mail sent copy failed after successful send', [
+                'invoice_number' => $invoiceNumber,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         $fromAddress = (string) ($profile->options['from_address'] ?? $profile->username);
         $fromName = (string) ($profile->options['from_name'] ?? 'DB-Webapp');
@@ -222,6 +241,8 @@ class InvoiceMailService
             'externalDelivery' => $externalEnabled,
             'pdf' => $relativePdf,
             'xml' => $xml !== null ? $relativeXml : null,
+            'sentCopyFolder' => $sentCopyFolder,
+            'sentCopyWarning' => $sentCopyWarning,
         ];
     }
 

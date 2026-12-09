@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Services\InvoiceMailService;
+use App\Services\KerioSentCopyService;
 use App\Services\InvoiceWordTemplateService;
 use Carbon\CarbonImmutable;
 use Tests\TestCase;
@@ -12,7 +13,7 @@ class InvoiceLegacyUpdateParityTest extends TestCase
 {
     public function test_null_invoice_mail_text_matches_updated_legacy_tool(): void
     {
-        $service = new InvoiceMailService();
+        $service = new InvoiceMailService(new KerioSentCopyService());
         $invoice = (object) [
             'fRechnungsbetrag' => 0,
             'datFaelligkeitsDatum' => '2026-12-15 00:00:00',
@@ -26,7 +27,7 @@ class InvoiceLegacyUpdateParityTest extends TestCase
 
     public function test_direct_debit_and_transfer_mail_texts_match_updated_legacy_tool(): void
     {
-        $service = new InvoiceMailService();
+        $service = new InvoiceMailService(new KerioSentCopyService());
         $invoice = (object) [
             'fRechnungsbetrag' => 119.00,
             'datFaelligkeitsDatum' => '2026-12-15 00:00:00',
@@ -45,7 +46,7 @@ class InvoiceLegacyUpdateParityTest extends TestCase
 
     public function test_mail_html_uses_ten_point_segoe_ui_and_updated_wording(): void
     {
-        $service = new InvoiceMailService();
+        $service = new InvoiceMailService(new KerioSentCopyService());
         $text = "Sehr geehrte Damen und Herren,\n\n".
             "diese E-Mail enthält die aktuelle tops.net Rechnung 2026009999 vom 23.11.2026.\n\n".
             "Nullrechnungen werden in der Regel nur zu Ihrer Information erstellt.";
