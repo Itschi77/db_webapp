@@ -14,6 +14,7 @@ services:
       - /etc/janus-backup.credentials:/run/janus-backup/janus-backup.credentials:ro
       - ./secrets:/run/janus-secrets:ro
       - ./run/janus-recovery:/run/janus-recovery:ro
+      - ./fonts/segoe:/usr/local/share/fonts/segoe:ro
     environment:
       APP_ENV: local
     depends_on:

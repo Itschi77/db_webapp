@@ -518,6 +518,7 @@ class FakturierungController extends Controller
             'kundennr' => ['nullable', 'integer', 'min:0'],
             'bestaetigung' => ['nullable', 'string'],
             'guided_ui' => ['nullable', 'in:1'],
+            'buyer_reference_source' => ['nullable', 'in:leitweg,bt10'],
         ]);
 
         if (empty($validated['classic_list_key']) && empty($validated['guided_ui']) && ! hash_equals((string) config('invoicing.confirmation_phrase'), (string) ($validated['bestaetigung'] ?? ''))) {
@@ -542,6 +543,7 @@ class FakturierungController extends Controller
                 (string) $request->attributes->get('ad_username', 'unbekannt'),
                 $manualPdf,
                 $expectedInvoiceNumber,
+                $validated['buyer_reference_source'] ?? null,
             );
         } catch (RuntimeException $exception) {
             return back()->withErrors(['rechnung' => $exception->getMessage()])->withInput();

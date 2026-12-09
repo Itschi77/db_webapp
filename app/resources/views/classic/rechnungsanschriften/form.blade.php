@@ -41,7 +41,7 @@ input{width:100%;padding:5px;border:1px solid #999;background:#fff}
 <div class="field"><label>Institut</label><input name="strInstitut" value="{{ old('strInstitut',$anschrift->strInstitut) }}"></div>
 <div class="field"><label>BIC</label><div><input name="strBIC" value="{{ old('strBIC',$anschrift->strBIC) }}"><div class="hint">Keine Leerzeichen.</div></div></div>
 <div class="field"><label>IBAN</label><div><input name="strIBAN" value="{{ old('strIBAN',$anschrift->strIBAN) }}"><div class="hint">Keine Leerzeichen.</div></div></div>
-<div class="field"><label>Kundenreferenz</label><input name="strKundenreferenz" value="{{ old('strKundenreferenz',$anschrift->strKundenreferenz) }}"></div>
+<div class="field"><label>Käuferreferenz (BT-10)</label><input name="strKundenreferenz" value="{{ old('strKundenreferenz',$anschrift->strKundenreferenz) }}"></div>
 <div class="checks">
 <label><input type="checkbox" name="boolErstlastschrift" value="1" @checked(old('boolErstlastschrift',$anschrift->boolErstlastschrift))> Erstlastschrift</label>
 <label><input type="checkbox" name="boolSEPA" value="1" @checked(old('boolSEPA',$anschrift->boolSEPA))> SEPA-Lastschrift</label>

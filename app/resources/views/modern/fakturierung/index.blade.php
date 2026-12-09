@@ -73,7 +73,8 @@ body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f6fa;margin:0
 <div class="calc-grid">
 <div><strong>XRechnung 3.0.2</strong>{{ $einvoiceReadiness['xrechnung']['ready'] ? 'bereit' : 'nicht bereit' }}</div>
 <div><strong>ZUGFeRD 2.5.2</strong>{{ $einvoiceReadiness['zugferd']['ready'] ? 'bereit' : 'nicht bereit' }}</div>
-<div><strong>Käuferreferenz / Leitweg-ID</strong>{{ $orderTestRun['address']->strLeitwegId ?? '–' }}</div>
+<div><strong>Leitweg-ID</strong>{{ trim((string)($orderTestRun['address']->strLeitwegId ?? '')) !== '' ? $orderTestRun['address']->strLeitwegId : '–' }}</div>
+<div><strong>Käuferreferenz (BT-10)</strong>{{ trim((string)($orderTestRun['address']->strKundenreferenz ?? '')) !== '' ? $orderTestRun['address']->strKundenreferenz : '–' }}</div>
 <div><strong>Elektronische Adresse</strong>{{ $orderTestRun['address']->strEmail ?? '–' }}</div>
 </div>
 @if(!$einvoiceReadiness['xrechnung']['ready'])
@@ -133,7 +134,26 @@ body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:#f3f6fa;margin:0
 @if($invoiceWriteReadiness['enabled'] && $invoiceWriteReadiness['permissionsComplete'] && $invoiceWriteReadiness['storageReady'] && $invoiceWriteReadiness['documentRendererReady'])
 <form method="post" action="{{ route('fakturierung.commit') }}">@csrf
 <input type="hidden" name="auftrag" value="{{ $selected->intAufNr }}"><input type="hidden" name="von" value="{{ $von }}"><input type="hidden" name="bis" value="{{ $bis }}"><input type="hidden" name="rechnungsdatum" value="{{ $rechnungsdatum }}"><input type="hidden" name="accountings" value="{{ $accountings ? '1' : '0' }}"><input type="hidden" name="guided_ui" value="1">
+@php
+    $xAddress = $orderTestRun['address'] ?? null;
+    $xIsInvoice = (bool) ($xAddress->boolXRechnung ?? false);
+    $xLeitwegId = trim((string) ($xAddress->strLeitwegId ?? ''));
+    $xBt10 = trim((string) ($xAddress->strKundenreferenz ?? ''));
+    $xReferenceMissing = $xIsInvoice && $xLeitwegId === '' && $xBt10 === '';
+@endphp
+@if($xIsInvoice && $xLeitwegId !== '' && $xBt10 !== '')
+<div class="notice" style="margin:0 0 12px">
+<strong>XRechnung: Käuferreferenz auswählen</strong>
+<div class="subtitle" style="margin:4px 0 8px">Beide Werte sind hinterlegt. Bitte festlegen, welcher Wert für BT-10 dieser Rechnung verwendet werden soll.</div>
+<label style="display:block;margin:5px 0"><input type="radio" name="buyer_reference_source" value="leitweg" required @checked(old('buyer_reference_source')==='leitweg')> Leitweg-ID: <strong>{{ $xLeitwegId }}</strong></label>
+<label style="display:block;margin:5px 0"><input type="radio" name="buyer_reference_source" value="bt10" required @checked(old('buyer_reference_source')==='bt10')> Käuferreferenz (BT-10): <strong>{{ $xBt10 }}</strong></label>
+</div>
+@elseif($xReferenceMissing)
+<div class="warning" style="margin:0 0 12px"><strong>XRechnung kann nicht abgeschlossen werden:</strong> In der Rechnungsanschrift fehlt sowohl die Leitweg-ID als auch die Käuferreferenz (BT-10).</div>
+@endif
+@if(!$xReferenceMissing)
 <button class="primary" type="submit">Rechnung erzeugen und abschließen</button>
+@endif
 </form>
 @else
 <div class="warning">Die Rechnung ist fakturierbar, aber die produktive Erzeugung ist serverseitig noch nicht vollständig freigeschaltet.</div>

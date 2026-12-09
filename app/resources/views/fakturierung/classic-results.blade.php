@@ -130,7 +130,28 @@
 <input type="hidden" name="auftragsnr" value="{{ $auftragsnr }}">
 <input type="hidden" name="kundennr" value="{{ $kundennr }}">
 @endif
+@php
+    $xAddress = $orderTestRun['address'] ?? null;
+    $xIsInvoice = (bool) ($xAddress->boolXRechnung ?? false);
+    $xLeitwegId = trim((string) ($xAddress->strLeitwegId ?? ''));
+    $xBt10 = trim((string) ($xAddress->strKundenreferenz ?? ''));
+    $xReferenceMissing = $xIsInvoice && $xLeitwegId === '' && $xBt10 === '';
+@endphp
+@if($xIsInvoice && $xLeitwegId !== '' && $xBt10 !== '')
+<div class="notice" style="width:100%">
+    <strong>XRechnung: Käuferreferenz auswählen</strong><br>
+    Leitweg-ID und Käuferreferenz (BT-10) sind beide hinterlegt. Bitte festlegen, welcher Wert für BT-10 dieser Rechnung verwendet werden soll.
+    <div style="margin-top:7px;display:grid;gap:5px">
+        <label><input type="radio" name="buyer_reference_source" value="leitweg" required @checked(old('buyer_reference_source')==='leitweg')> Leitweg-ID: <strong>{{ $xLeitwegId }}</strong></label>
+        <label><input type="radio" name="buyer_reference_source" value="bt10" required @checked(old('buyer_reference_source')==='bt10')> Käuferreferenz (BT-10): <strong>{{ $xBt10 }}</strong></label>
+    </div>
+</div>
+@elseif($xReferenceMissing)
+<div class="warning" style="width:100%"><strong>XRechnung kann nicht abgeschlossen werden:</strong> In der Rechnungsanschrift fehlt sowohl die Leitweg-ID als auch die Käuferreferenz (BT-10).</div>
+@endif
+@if(!$xReferenceMissing)
 <button class="btn primary" type="submit">Rechnung erzeugen und abschließen</button>
+@endif
 </form>
 @else
 <div class="warning">Die Rechnung ist fakturierbar, aber die produktive Erzeugung ist serverseitig noch nicht vollständig freigeschaltet.</div>

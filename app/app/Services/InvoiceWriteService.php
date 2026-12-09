@@ -70,6 +70,7 @@ class InvoiceWriteService
         string $actor,
         ?string $manualPdf = null,
         ?int $expectedInvoiceNumber = null,
+        ?string $buyerReferenceSource = null,
     ): array {
         if (! config('invoicing.writes_enabled')) {
             throw new RuntimeException('Die produktive Schreibfunktion ist serverseitig deaktiviert.');
@@ -91,7 +92,7 @@ class InvoiceWriteService
         $storedXmlRelativePath = null;
         try {
             $result = $db->transaction(function () use (
-                $db, $orderNumber, $from, $to, $invoiceDate, $includeAccountings, $manualPdf, $expectedInvoiceNumber, &$storedRelativePath, &$storedXmlRelativePath
+                $db, $orderNumber, $from, $to, $invoiceDate, $includeAccountings, $manualPdf, $expectedInvoiceNumber, $buyerReferenceSource, &$storedRelativePath, &$storedXmlRelativePath
             ) {
                 $order = $db->table('tblAuftrag')
                     ->where('intAufNr', $orderNumber)
@@ -136,12 +137,19 @@ class InvoiceWriteService
                 $einvoiceXmlPath = null;
 
                 if ((bool) ($testRun['address']->boolXRechnung ?? false)) {
+                    $leitwegId = trim((string) ($testRun['address']->strLeitwegId ?? ''));
+                    $buyerReference = trim((string) ($testRun['address']->strKundenreferenz ?? ''));
+                    if ($leitwegId !== '' && $buyerReference !== '' && ! in_array($buyerReferenceSource, ['leitweg', 'bt10'], true)) {
+                        throw new RuntimeException('Leitweg-ID und Käuferreferenz (BT-10) sind beide hinterlegt. Bitte vor dem Abschluss auswählen, welcher Wert für BT-10 verwendet werden soll.');
+                    }
+
                     $xrechnung = $this->einvoice->buildXml(
                         $invoiceDocument,
                         $invoiceNumber,
                         $from,
                         $to,
                         InvoiceEInvoiceService::FORMAT_XRECHNUNG,
+                        $buyerReferenceSource,
                     );
                     $validation = $xrechnung['validation'];
                     if (!($validation['xsd_valid'] ?? false)

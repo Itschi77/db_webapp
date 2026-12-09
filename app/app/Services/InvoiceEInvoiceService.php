@@ -67,8 +67,12 @@ class InvoiceEInvoiceService
             if (trim((string) ($address->strEmail ?? '')) === '') {
                 $issues->push('Elektronische Empfängeradresse fehlt.');
             }
-            if ($format === self::FORMAT_XRECHNUNG && trim((string) ($address->strLeitwegId ?? '')) === '') {
-                $issues->push('Leitweg-ID/Käuferreferenz fehlt für XRechnung.');
+            if ($format === self::FORMAT_XRECHNUNG) {
+                $leitwegId = trim((string) ($address->strLeitwegId ?? ''));
+                $buyerReference = trim((string) ($address->strKundenreferenz ?? ''));
+                if ($leitwegId === '' && $buyerReference === '') {
+                    $issues->push('Käuferreferenz (BT-10) fehlt für XRechnung. Bitte Leitweg-ID oder Käuferreferenz in der Rechnungsanschrift hinterlegen.');
+                }
             }
             if (($run['fulfillment']['bankDebit'] ?? false) && trim((string) ($address->strIBAN ?? '')) === '') {
                 $issues->push('IBAN des Zahlers fehlt für den Lastschrifteinzug.');
@@ -101,6 +105,7 @@ class InvoiceEInvoiceService
         CarbonImmutable $from,
         CarbonImmutable $to,
         string $format,
+        ?string $buyerReferenceSource = null,
     ): array {
         $readiness = $this->readiness($document, $format);
         if (!$readiness['ready']) {
@@ -112,7 +117,7 @@ class InvoiceEInvoiceService
             : ZugferdProfiles::PROFILE_EN16931;
 
         $builder = ZugferdDocumentBuilder::createNew($profile);
-        $this->fillDocument($builder, $document, $invoiceNumber, $from, $to, $format);
+        $this->fillDocument($builder, $document, $invoiceNumber, $from, $to, $format, $buyerReferenceSource);
         $xml = $builder->getContent();
         $validation = $this->validateBuilder($builder);
         if ($format === self::FORMAT_XRECHNUNG) {
@@ -142,6 +147,34 @@ class InvoiceEInvoiceService
         return $merged;
     }
 
+    private function resolveXRechnungBuyerReference(object $address, ?string $source): string
+    {
+        $leitwegId = trim((string) ($address->strLeitwegId ?? ''));
+        $buyerReference = trim((string) ($address->strKundenreferenz ?? ''));
+
+        if ($source === 'leitweg') {
+            if ($leitwegId === '') {
+                throw new RuntimeException('Als Käuferreferenz wurde Leitweg-ID gewählt, aber keine Leitweg-ID ist hinterlegt.');
+            }
+            return $leitwegId;
+        }
+
+        if ($source === 'bt10') {
+            if ($buyerReference === '') {
+                throw new RuntimeException('Als Käuferreferenz wurde BT-10 gewählt, aber keine Käuferreferenz ist hinterlegt.');
+            }
+            return $buyerReference;
+        }
+
+        if ($source !== null && $source !== '') {
+            throw new RuntimeException('Unbekannte Auswahl für die XRechnungs-Käuferreferenz.');
+        }
+
+        // Für Vorschau/Validierung ist bei nur einem vorhandenen Wert keine Auswahl nötig.
+        // Sind beide vorhanden, erzwingt der produktive Schreibpfad vorab eine Benutzerwahl.
+        return $leitwegId !== '' ? $leitwegId : $buyerReference;
+    }
+
     public function validateZugferdPdf(string $pdf): array
     {
         return $this->pdfAValidator->validate($pdf);
@@ -154,6 +187,7 @@ class InvoiceEInvoiceService
         CarbonImmutable $from,
         CarbonImmutable $to,
         string $format,
+        ?string $buyerReferenceSource = null,
     ): void {
         $run = $document['testRun'];
         $order = $document['order'];
@@ -217,7 +251,7 @@ class InvoiceEInvoiceService
         $builder->setDocumentBuyerCommunication('EM', (string) $address->strEmail);
 
         $buyerReference = $format === self::FORMAT_XRECHNUNG
-            ? trim((string) $address->strLeitwegId)
+            ? $this->resolveXRechnungBuyerReference($address, $buyerReferenceSource)
             : trim((string) ($address->strKundenreferenz ?? ''));
         if ($buyerReference !== '') {
             $builder->setDocumentBuyerReference($buyerReference);

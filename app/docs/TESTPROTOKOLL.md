@@ -793,7 +793,7 @@ Die Rückmeldungen ab Excel-Zeile 38 wurden nach dem aktuellen Live-Refresh CARD
 - **Zeile 53 – zeitweise verschwundene Abrechnungstabellen / Dummyauftrag:** Die Excel-Rückmeldung konnte inzwischen weiter eingegrenzt werden. Ein gesetzter Auftrags-/Kundennummernfilter beschränkt die Auftragsliste absichtlich auf diesen Auftrag bzw. Kunden; bei nicht passender Auswahl wirkt die Tabelle dadurch leer bzw. „verschwunden“. Im Praxistest zeigte Auftrag 5962 genau einen Treffer; nach Rücksetzen der Auftragsnummer auf 0 erschien sofort wieder die vollständige Liste mit 115 Treffern. Der Filterzustand ist nun deutlich sichtbar: Der Reiter „Auftrags/Kundennummer“ erhält bei aktivem Auftrag-/Kundenfilter ein rotes Ausrufezeichen, zusätzlich erscheint oberhalb des Formulars „Filter aktiv: Auftrag … / Kunde …“ mit dem Link „Filter zurücksetzen / alle Aufträge anzeigen“. Zeitraum, Abrechnungsart und Accountings bleiben beim Zurücksetzen erhalten. Zusätzlich kann ein explizit eingegebener Einzelauftrag auch ohne boolRechnungstool=1 geprüft werden; Sammelläufe bleiben weiterhin auf freigegebene Rechnungstool-Aufträge beschränkt.
 - **Zeile 54 – Papierrechnung/Postversand:** Der Abschlussdialog unterscheidet jetzt Papier und E-Mail. Rechnung 2026001833 / Auftrag 1434 (Papier=ja, E-Mail=nein) zeigt „PDF zum Drucken öffnen“ und keinen E-Mail-Sendebutton. Die gespeicherte Rechnung wird dabei direkt aus der zentralen Rechnungsablage als PDF geöffnet.
 
-**Offene Layoutpunkte Zeile 43/44:** Die Word-Vorlage enthält Segoe UI und den Aufbewahrungshinweis. Auf dem Linux-/LibreOffice-Renderer ist Segoe UI jedoch nicht installiert (fc-match fällt auf DejaVu Sans zurück); außerdem liegt der Footer als schwebendes Word-Textfeld/Shape vor. Word unter Windows rendert diese Konstruktion korrekt, LibreOffice nicht zuverlässig. Die Ursache ist damit bestätigt; eine belastbare Lösung erfordert entweder eine LibreOffice-taugliche Neuformatierung des Footers mit verfügbarer Schrift oder einen Windows-/Word-basierten Renderer.
+**Offene Layoutpunkte Zeile 43/44:** Die Word-Vorlage enthält Segoe UI und den Aufbewahrungshinweis. Segoe UI wurde am 09.12.2026 im App-Container eingebunden und wird von fontconfig nun tatsächlich als Segoe UI aufgelöst. Der verbleibende Layout-Risikopunkt ist der Footer als schwebendes Word-Textfeld/Shape; Word unter Windows rendert diese Konstruktion zuverlässig, LibreOffice nicht zwingend. Der Footer wird daher separat weiter geprüft.
 
 **Abschlussprüfung:** PHP-Syntax fehlerfrei, Blade-Cache erfolgreich, Papier-PDF HTTP 200 / application/pdf, Mehrfachempfänger-Test erfolgreich, PostgreSQL-Sequenzen mit Increment 2 bestätigt, vollständige Laravel-Suite **35 Tests / 124 Assertions erfolgreich**.
 
@@ -811,3 +811,20 @@ Neu umgesetzt:
 - der Button erscheint nur, wenn die XML-Datei tatsächlich in der Rechnungsablage vorhanden und lesbar ist.
 
 End-to-End-Test ohne Fachdatenänderung: Für eine bestehende Rechnung wurde kurzzeitig über denselben Storage-Service eine Test-XML abgelegt. Detailseite und Abschlussdialog zeigten den Downloadbutton; die Downloadroute lieferte HTTP 200, Content-Type `application/xml; charset=UTF-8` und einen passenden Dateinamen. Die Testdatei wurde unmittelbar danach wieder gelöscht. PHP-Syntax, Blade-Cache und vollständige Laravel-Suite blieben erfolgreich (**35 Tests / 124 Assertions**).
+
+## 28. XRechnung: Leitweg-ID oder Käuferreferenz BT-10 pro Rechnungsanschrift (09.12.2026)
+
+Die XRechnungslogik wurde nach Abstimmung mit der Buchhaltung von einer zwingenden Leitweg-ID auf eine allgemeine Käuferreferenz für BT-10 umgestellt.
+
+- Pro Rechnungsanschrift bleiben Leitweg-ID und Käuferreferenz (BT-10) getrennt pflegbar.
+- Ist nur die Leitweg-ID gepflegt, verwendet JANUS diese automatisch als BT-10.
+- Ist nur die Käuferreferenz gepflegt, verwendet JANUS diese automatisch als BT-10.
+- Sind beide Werte leer, wird die XRechnung mit einem verständlichen Hinweis blockiert.
+- Sind beide Werte gepflegt, zeigt JANUS vor dem endgültigen Rechnungsabschluss eine Radiobutton-Auswahl. Die Buchhaltung entscheidet für diese konkrete Rechnung, ob Leitweg-ID oder Käuferreferenz als BT-10 verwendet wird.
+- Die Auswahl wird sowohl in der klassischen als auch in der modernen Fakturierungsansicht angeboten.
+- Die Stammdatenmasken benennen strKundenreferenz nun ausdrücklich als Käuferreferenz (BT-10).
+- Die moderne E-Rechnungsübersicht zeigt Leitweg-ID und Käuferreferenz getrennt.
+
+Test mit Auftrag 5012: Der Auftrag selbst ist fakturierbar. Ohne beide Referenzen wird jetzt korrekt nur die fehlende Käuferreferenz beanstandet. Zusätzlich wurde der XML-Aufbau rein lesend mit künstlichen Testwerten geprüft: Auswahl Leitweg-ID schrieb ausschließlich die Leitweg-ID in BT-10, Auswahl Käuferreferenz schrieb ausschließlich die Käuferreferenz in BT-10.
+
+Automatisierte Tests wurden um die Fälle beide leer, nur BT-10 und beide vorhanden mit expliziter Auswahl erweitert.

@@ -28,11 +28,12 @@ class InvoiceEInvoiceServiceTest extends TestCase
         $this->assertStringContainsString('Testkunde GmbH', $result['xml']);
     }
 
-    public function test_xrechnung_requires_leitweg_id(): void
+    public function test_xrechnung_requires_buyer_reference_from_leitweg_or_bt10(): void
     {
         $service = app(InvoiceEInvoiceService::class);
         $document = $this->document();
         $document['testRun']['address']->strLeitwegId = '';
+        $document['testRun']['address']->strKundenreferenz = '';
 
         $readiness = $service->readiness(
             $document,
@@ -41,8 +42,64 @@ class InvoiceEInvoiceServiceTest extends TestCase
 
         $this->assertFalse($readiness['ready']);
         $this->assertTrue(
-            $readiness['issues']->contains(fn ($issue) => str_contains($issue, 'Leitweg-ID'))
+            $readiness['issues']->contains(fn ($issue) => str_contains($issue, 'Käuferreferenz (BT-10)'))
         );
+    }
+
+    public function test_xrechnung_accepts_bt10_without_leitweg_id(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $document['testRun']['address']->strLeitwegId = '';
+        $document['testRun']['address']->strKundenreferenz = 'KST-4711';
+
+        $readiness = $service->readiness(
+            $document,
+            InvoiceEInvoiceService::FORMAT_XRECHNUNG,
+        );
+
+        $this->assertTrue($readiness['ready'], $readiness['issues']->implode(' '));
+
+        $result = $service->buildXml(
+            $document,
+            2026001995,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_XRECHNUNG,
+            'bt10',
+        );
+
+        $this->assertStringContainsString('KST-4711', $result['xml']);
+    }
+
+    public function test_xrechnung_uses_selected_reference_when_both_are_present(): void
+    {
+        $service = app(InvoiceEInvoiceService::class);
+        $document = $this->document();
+        $document['testRun']['address']->strLeitwegId = '992-01497-46';
+        $document['testRun']['address']->strKundenreferenz = 'PROJEKT-ABC';
+
+        $leitweg = $service->buildXml(
+            $document,
+            2026001994,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_XRECHNUNG,
+            'leitweg',
+        );
+        $bt10 = $service->buildXml(
+            $document,
+            2026001993,
+            CarbonImmutable::parse('2026-08-01'),
+            CarbonImmutable::parse('2026-08-31'),
+            InvoiceEInvoiceService::FORMAT_XRECHNUNG,
+            'bt10',
+        );
+
+        $this->assertStringContainsString('992-01497-46', $leitweg['xml']);
+        $this->assertStringNotContainsString('PROJEKT-ABC', $leitweg['xml']);
+        $this->assertStringContainsString('PROJEKT-ABC', $bt10['xml']);
+        $this->assertStringNotContainsString('992-01497-46', $bt10['xml']);
     }
 
     public function test_zero_vat_reverse_charge_is_valid_when_reason_is_explicit(): void
