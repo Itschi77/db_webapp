@@ -150,7 +150,7 @@
         <a href="{{ route('kunden.create') }}">Neuer Kunde</a>
         <a href="{{ route('kunden.branchen.edit',$kunde->intID) }}">Branchen</a>
         <a href="{{ route('kunden.rechnungsanschriften.index',$kunde->intID) }}">Rechnungsanschriften</a>
-        <a href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a>
+        <a href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a> <a href="{{ route('rechnungen.index',['q'=>$kunde->intID,'status'=>'all']) }}">Alle Rechnungen</a>
         <a href="{{ route('kunden.auftraege.index',$kunde->intID) }}">Aufträge</a>
         <a href="{{ route('auftraege.create') }}">Neuer Auftrag</a>
         <a href="{{ route('kunden.auftraege.create',$kunde->intID) }}">Neuer Auftrag für diesen Kunden</a>

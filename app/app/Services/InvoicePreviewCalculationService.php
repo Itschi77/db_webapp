@@ -442,9 +442,12 @@ class InvoicePreviewCalculationService
             ->values();
         $label = implode(', ', $parts);
         if ($periodRows->isNotEmpty()) {
-            $label .= ' · '.$periodRows->map(
+            if ($label !== '') {
+                $label .= ".\n";
+            }
+            $label .= $periodRows->map(
                 fn ($row) => $row['name'].' ('.$row['start']->format('d.m.Y').'-'.$row['end']->format('d.m.Y').')'
-            )->join(', ');
+            )->join(",\n");
         }
 
         return [

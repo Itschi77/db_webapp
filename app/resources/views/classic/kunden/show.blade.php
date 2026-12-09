@@ -218,7 +218,7 @@
 
         <a class="button" href="{{ route('kunden.rechnungsanschriften.index',$kunde->intID) }}">Rechnungsanschriften</a>
 
-        <a class="button" href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a>
+        <a class="button" href="{{ route('kunden.offene-rechnungen.index',$kunde->intID) }}">Offene Rechnungen</a> <a class="button" href="{{ route('rechnungen.index',['q'=>$kunde->intID,'status'=>'all']) }}">Alle Rechnungen</a>
 
         <a class="button" href="{{ route('kunden.auftraege.index',$kunde->intID) }}">Auftragsverwaltung</a>
         <a class="button" href="{{ route('auftraege.create') }}">Neuer Auftrag</a>

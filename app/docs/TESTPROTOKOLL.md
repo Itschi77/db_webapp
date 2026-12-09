@@ -849,3 +849,37 @@ Technische Prüfung:
 - PHP-Syntaxprüfung der geänderten Mail- und Controller-Klassen erfolgreich.
 - Vollständige Laravel-Testsuite nach der Erweiterung: **37 Tests / 130 Assertions erfolgreich**.
 
+
+
+## 30. Neue Buchhaltungsrückmeldungen vom 07.–09.12.2026
+
+Die neue Fehler-/Abnahmeliste der Buchhaltung wurde gegen den aktuellen JANUS-Stand geprüft. Eindeutige UI- und Dokumentfehler wurden direkt korrigiert; fachlich nicht eindeutig rekonstruierbare Alttool-Logik wurde bewusst nicht geraten.
+
+**Direkt korrigiert:**
+- Rechnungsübersicht: Platzhalter im Suchfeld von „Rechnung, Auftrag, Kunde“ auf „Rechnung, Auftrag, Kundennr“ geändert.
+- Kundenverwaltung: Freitextsuche arbeitet nun unabhängig von Groß-/Kleinschreibung. Reale Prüfung mit german findet unter anderem „German Institute of Development and Sustainability gGmbH - IDOS (ex DIE)“.
+- Kundenansicht: Neben „Offene Rechnungen“ gibt es nun „Alle Rechnungen“; die Rechnungsübersicht wird mit der Kundennummer und Status „Alle“ geöffnet.
+- Neuer/bearbeiteter Auftrag: Zahlungsbedingung ist nun ein Pflichtfeld. Leere Auswahl wird client- und serverseitig verhindert; zusätzlich wird geprüft, ob die gewählte Zahlungsbedingung existiert.
+- Rechnungspositionen: Die bereits vorhandene Spalte „(Artikel)“ wird nun mit der DATEV-Produktkontierung der Position befüllt. Ursache war ein fehlendes Mapping von DATEV-Kontierung auf Artikelnummer.
+- Monatliche Nicht-Domain-Positionen erhalten in der Beschreibung den Leistungszeitraum, z. B. „Zeitraum vom 01.11.2026 bis 30.11.2026“. Rechnung 2026001837 / Auftrag 1261 wurde als Referenzfall geprüft.
+- Domainpositionen mit mehreren Domainnamen werden im Feld „Genutzt / Abzurechnen“ lesbarer mehrzeilig ausgegeben: Zusammenfassung („2 regulär.“) und anschließend die einzelnen Domains samt Zeitraum zeilenweise. Auftrag 5332 wurde als Referenzfall geprüft.
+
+**Untersucht, noch nicht fachlich geändert:**
+- „Genutzt / Abzurechnen“: JANUS bildet bei mehreren Accountingarten derzeit nur den genutzten Wert ab. Die vom Alttool verwendete zweite Größe „Abzurechnen“ ist noch nicht sicher aus den vorhandenen Tabellen herleitbar und wird deshalb nicht erfunden.
+- AFC Consulting Group AG, Auftrag 4804 / Position 27680: JANUS und CARDEA enthalten für November 2026 denselben Accountingdatensatz mit 168.885 MB und Erstellzeitpunkt 29.11.2026 02:00:05. Die Staffel ergibt dafür 26,00 EUR. Der von der Buchhaltung genannte Alttool-Wert 181.430 MB / 31,20 EUR lässt sich aus dieser gespeicherten Quelle nicht reproduzieren. 181.430 MB würde in der vorhandenen Staffel tatsächlich 31,20 EUR ergeben. Zu klären bleibt, aus welcher zusätzlichen bzw. später aktualisierten Datenquelle das Access-Tool den Monatsendwert bezogen hat.
+- Der vom Alttool angezeigte zusätzliche Wert „78.848 MB abzurechnen“ lässt sich ebenfalls nicht belastbar aus tblAnbindungAuswertung, tblStaffelpreise oder tblAccountingKonto rekonstruieren.
+- Abstand vor „Einwendungen gegen Entgeltabrechnungen …“: Text ist in der Word-Vorlage vorhanden; der konkrete Absatzabstand der Vorlage wurde in diesem Schritt noch nicht verändert.
+- Mahnwesen: JANUS arbeitet aktuell rechnungsweise. Die Buchhaltung mahnt dagegen kundenweise: höchste Mahnstufe bestimmt das Schreiben, darunterliegende offene Rechnungen werden absteigend mit aufgeführt und einzelne Rechnungen müssen ausgeschlossen werden können. Das ist ein eigener fachlicher Umbau und kein reiner Darstellungsfehler.
+
+**Nullrechnung / nichts abzurechnen:**
+- Auftrag 5126 (IFOAM) ist für November 2026 als echte Nullrechnung korrekt fakturierbar: Status ready, eine echte Position, Brutto 0,00 EUR.
+- Für Dezember 2026 fehlt aktuell der Bandbreiten-Accountingdatensatz; JANUS blockiert deshalb mit „Bandbreiten-Accounting fehlt“. Ein fehlender Accountingwert wird damit bewusst nicht als Nullrechnung interpretiert.
+
+**Rechnung 2026001894 / Versandstatus:**
+- Rechnung 2026001894 existiert und besitzt datVersendeDatum = 09.12.2026.
+- Für diese Rechnungsnummer existiert jedoch kein Eintrag im JANUS-Rechnungsmailprotokoll. Ein Versand über den aktuellen InvoiceMailService ist daher nicht belegt.
+- Technisch wurde festgestellt, dass datVersendeDatum derzeit bereits beim Erzeugen der Rechnung aus dem Laufdatum gesetzt wird und somit kein belastbarer Nachweis für einen tatsächlichen E-Mail-Versand ist. Für Versandnachweise ist das persistente JANUS-Mailprotokoll maßgeblich.
+
+Bereits vor dieser Liste erledigt waren der gemeinsame Versand von PDF und vorhandener XRechnungs-XML, die BT-10-/Leitweg-ID-Logik einschließlich Auswahl bei doppelt gepflegten Werten sowie das Kerio-Testpostfach mit IMAP-Kopie nach Sent Items.
+
+**Abschlussprüfung:** PHP-Syntax der geänderten Klassen fehlerfrei, Blade-Cache erfolgreich, reale Such-/Dokumentdaten für die genannten Referenzfälle geprüft und vollständige Laravel-Testsuite **37 Tests / 130 Assertions erfolgreich**.

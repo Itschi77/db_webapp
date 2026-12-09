@@ -146,11 +146,11 @@ class InvoiceWordTemplateService
                 '__LINE_ARTICLE__' => !empty($row->articleNumber) ? '('.trim((string) $row->articleNumber).')' : '',
                 '__LINE_TAX__' => number_format((float) $row->taxRate, 0, ',', '.').'%',
                 '__LINE_DESCRIPTION__' => $this->normalizeInvoiceDescription((string) $row->description),
-                '__LINE_QUANTITY__' => $this->singleLine((string) ($row->quantityLabel ?: '1')),
+                '__LINE_QUANTITY__' => (string) ($row->quantityLabel ?: '1'),
                 '__LINE_NET__' => $this->money((float) $row->net),
             ];
             foreach ($replacements as $token => $value) {
-                $line = $token === '__LINE_DESCRIPTION__'
+                $line = in_array($token, ['__LINE_DESCRIPTION__', '__LINE_QUANTITY__'], true)
                     ? $this->replaceMultilineToken($line, $token, $value)
                     : str_replace($token, $this->xmlText($value), $line);
             }

@@ -159,12 +159,23 @@ class InvoiceOrderTestRunService
 
     private function documentRow(object $source, string $description, float $net, string $kind, string $datev): object
     {
+        if ((string) ($source->dimension ?? '') === 'MONAT'
+            && (int) ($source->interval ?? 1) >= 1
+            && (int) ($source->position->intStaffelTyp ?? 0) !== 5
+            && $source->calculationDate) {
+            $periodStart = $source->calculationDate->startOfMonth();
+            $periodEnd = $periodStart->addMonths((int) $source->interval)->subDay();
+            $description = rtrim($description)
+                ."\nZeitraum vom ".$periodStart->format('d.m.Y').' bis '.$periodEnd->format('d.m.Y');
+        }
+
         return (object) [
             'positionId' => (int) $source->position->intID,
             'kind' => $kind,
             'description' => $description,
             'quantityLabel' => $source->quantityLabel,
             'datev' => $datev,
+            'articleNumber' => $datev,
             'net' => round($net, 8),
             'taxRate' => (float) $source->taxRate,
             'tax' => round($net * ((float) $source->taxRate / 100), 8),

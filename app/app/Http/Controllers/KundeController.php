@@ -21,14 +21,18 @@ class KundeController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
 
-            $query->where(function ($builder) use ($q) {
-                $builder
-                    ->where('strName', 'like', "%{$q}%")
-                    ->orWhere('strOrt', 'like', "%{$q}%")
-                    ->orWhere('strPLZ', 'like', "%{$q}%")
-                    ->orWhere('strEmail', 'like', "%{$q}%")
-                    ->orWhere('strTelefon', 'like', "%{$q}%")
-                    ->orWhere('strKuerzel', 'like', "%{$q}%");
+            $needle = '%'.mb_strtolower($q).'%';
+            $grammar = $query->getQuery()->getGrammar();
+            $query->where(function ($builder) use ($q, $needle, $grammar) {
+                $textColumns = ['strName', 'strOrt', 'strPLZ', 'strEmail', 'strTelefon', 'strKuerzel'];
+                foreach ($textColumns as $index => $column) {
+                    $sql = 'LOWER('.$grammar->wrap($column).') LIKE ?';
+                    if ($index === 0) {
+                        $builder->whereRaw($sql, [$needle]);
+                    } else {
+                        $builder->orWhereRaw($sql, [$needle]);
+                    }
+                }
 
                 if (ctype_digit($q)) {
                     $builder->orWhere('intID', '=', (int) $q);
