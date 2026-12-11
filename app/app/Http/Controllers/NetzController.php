@@ -84,7 +84,10 @@ class NetzController extends Controller
         if ($q==='') return;
         $query->where(function($x) use($q){
             $like='%'.$q.'%';
-            $x->where('strNetzwerk','like',$like)->orWhere('strVerwendung','like',$like)->orWhere('strBemerkung','like',$like)->orWhere('strStandort','like',$like)->orWhere('strrechnungsinfo','like',$like);
+            \App\Support\CaseInsensitiveSearch::whereLike($x, 'strNetzwerk', $like);
+            foreach (['strVerwendung','strBemerkung','strStandort','strrechnungsinfo'] as $column) {
+                \App\Support\CaseInsensitiveSearch::whereLike($x, $column, $like, 'or');
+            }
             if (ctype_digit($q)) $x->orWhere('intID',(int)$q)->orWhere('intNetzmaske',(int)$q)->orWhere('intGatewayRouter',(int)$q);
         });
     }

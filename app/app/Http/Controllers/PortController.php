@@ -69,6 +69,6 @@ class PortController extends Controller
 
     private function applySearch($query,string $q): void
     {
-        if($q==='')return; $query->where(function($x)use($q){$like='%'.$q.'%';$x->where('strRouterIP','like',$like)->orWhere('strMIBVarIN','like',$like)->orWhere('strMIBVarOUT','like',$like)->orWhere('strPortDescription','like',$like)->orWhere('strrechnungsinfo','like',$like)->orWhere('strMIBVarDESCR','like',$like)->orWhere('strIfDescrMust','like',$like);if(ctype_digit($q))$x->orWhere('intid',(int)$q);});
+        if($q==='')return; $query->where(function($x)use($q){$like='%'.$q.'%';foreach(['strRouterIP','strMIBVarIN','strMIBVarOUT','strPortDescription','strrechnungsinfo','strMIBVarDESCR','strIfDescrMust'] as $i=>$column){\App\Support\CaseInsensitiveSearch::whereLike($x,$column,$like,$i===0?'and':'or');}if(ctype_digit($q))$x->orWhere('intid',(int)$q);});
     }
 }

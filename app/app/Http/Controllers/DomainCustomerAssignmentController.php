@@ -16,14 +16,14 @@ class DomainCustomerAssignmentController extends Controller
         $domains = DB::connection('sqlsrv_domains')->table('tblDomains')
             ->select('intID','strDomainname','datRegistriertAm')
             ->whereNull('UMSTELLUNGintKundenID')
-            ->when($domainSearch !== '', fn($q) => $q->where('strDomainname','like','%'.$domainSearch.'%'))
+            ->when($domainSearch !== '', fn($q) => \App\Support\CaseInsensitiveSearch::whereLike($q, 'strDomainname', '%'.$domainSearch.'%'))
             ->orderBy('strDomainname')->get();
 
         $customers = DB::connection('sqlsrv_topsnetdb_safe')->table('tblKunde')
             ->select('intID','strName')
             ->when($customerSearch !== '', function ($q) use ($customerSearch) {
                 $q->where(function ($x) use ($customerSearch) {
-                    $x->where('strName','like','%'.$customerSearch.'%');
+                    \App\Support\CaseInsensitiveSearch::whereLike($x, 'strName', '%'.$customerSearch.'%');
                     if (ctype_digit($customerSearch)) $x->orWhere('intID',(int)$customerSearch);
                 });
             })

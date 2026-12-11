@@ -19,7 +19,7 @@ class DomainEintragController extends Controller
             ->select('ad.intID','ad.strTyp','ad.intDomainID','d.strDomainKlartextname')
             ->selectRaw($domainExpr.' AS '.$g->wrap('Domainname'))
             ->orderByRaw($domainExpr);
-        if($q!=='') $query->where(function($x)use($q){$like='%'.$q.'%';$x->where('d.strDomainname','like',$like)->orWhere('da.strDomainName','like',$like)->orWhere('d.strDomainKlartextname','like',$like);if(ctype_digit($q))$x->orWhere('ad.intID',(int)$q);});
+        if($q!=='') $query->where(function($x)use($q){$like='%'.$q.'%';\App\Support\CaseInsensitiveSearch::whereLike($x,'d.strDomainname',$like);\App\Support\CaseInsensitiveSearch::whereLike($x,'da.strDomainName',$like,'or');\App\Support\CaseInsensitiveSearch::whereLike($x,'d.strDomainKlartextname',$like,'or');if(ctype_digit($q))$x->orWhere('ad.intID',(int)$q);});
         if(session('frontend_mode','classic')==='modern'){
             $domains=$query->paginate(100)->withQueryString();
             return view('modern.domain-eintraege.index',compact('domains','q'));

@@ -65,8 +65,8 @@ class DunningService
         if (!empty($filters['q'])) {
             $q = trim((string) $filters['q']);
             $base->where(function ($query) use ($q) {
-                $query->where('r.strKundenNameAufRechnung', 'like', "%{$q}%")
-                    ->orWhere('ra.strName', 'like', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($query, 'r.strKundenNameAufRechnung', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($query, 'ra.strName', "%{$q}%", 'or');
                 if (ctype_digit($q)) {
                     $query->orWhere('r.intRechNr', (int) $q)
                         ->orWhere('r.intAufNr', (int) $q)

@@ -883,3 +883,13 @@ Die neue Fehler-/Abnahmeliste der Buchhaltung wurde gegen den aktuellen JANUS-St
 Bereits vor dieser Liste erledigt waren der gemeinsame Versand von PDF und vorhandener XRechnungs-XML, die BT-10-/Leitweg-ID-Logik einschließlich Auswahl bei doppelt gepflegten Werten sowie das Kerio-Testpostfach mit IMAP-Kopie nach Sent Items.
 
 **Abschlussprüfung:** PHP-Syntax der geänderten Klassen fehlerfrei, Blade-Cache erfolgreich, reale Such-/Dokumentdaten für die genannten Referenzfälle geprüft und vollständige Laravel-Testsuite **37 Tests / 130 Assertions erfolgreich**.
+
+## 31. Globale Groß-/Kleinschreibungs-unabhängige Suche (11.12.2026)
+
+Alle benutzerseitigen Textsuchen in JANUS wurden auf eine gemeinsame case-insensitive Suchlogik umgestellt. Damit liefern Suchbegriffe unabhängig von der Schreibweise dieselben Treffer, z. B. `german`, `German` und `GERMAN`.
+
+Erfasst sind insbesondere Kunden, Aufträge, Rechnungen, Mahnwesen, Fakturierung, Produkte, Domains, Domainzuordnungen, Ports, Dialins, Netze, SMS-Zugänge sowie Staffel-/Bandbreiten-/Zeittarife und die erweiterten Anbindungsfilter. Numerische Suchkriterien bleiben unverändert numerisch. Browserseitige Suchen in Dokumentation und Branchenverwaltung waren bereits case-insensitive.
+
+Technisch wird dafür zentral `App\Support\CaseInsensitiveSearch` verwendet. Die Implementierung berücksichtigt sowohl PostgreSQL als auch einen möglichen SQL-Server-Backendbetrieb.
+
+Reale Vergleichstests: Kunden `german/GERMAN` 13/13 Treffer, Aufträge `server/SERVER` 474/474, Produkte `domain/DOMAIN` 157/157, Rechnungen `afc/AFC` 1136/1136 und Domains `tops/TOPS` 27/27 Treffer.

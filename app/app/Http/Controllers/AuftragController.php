@@ -17,7 +17,7 @@ class AuftragController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
             $query->where(function ($builder) use ($q) {
-                $builder->where('a.strBeschreibung', 'like', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'a.strBeschreibung', "%{$q}%");
                 if (ctype_digit($q)) $builder->orWhere('a.intAufNr', (int)$q)->orWhere('a.intKID', (int)$q);
             });
         }
@@ -33,9 +33,9 @@ class AuftragController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
             $query->where(function ($builder) use ($q) {
-                $builder->where('strName', 'like', "%{$q}%")
-                    ->orWhere('strOrt', 'like', "%{$q}%")
-                    ->orWhere('strPLZ', 'like', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'strName', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'strOrt', "%{$q}%", 'or');
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'strPLZ', "%{$q}%", 'or');
                 if (ctype_digit($q)) {
                     $builder->orWhere('intID', (int) $q);
                 }

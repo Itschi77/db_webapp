@@ -19,7 +19,9 @@ class SmsZugangController extends Controller
         $query = DB::connection('sqlsrv_accountings')->table('tblSMSZugaenge')->select($this->columns)->orderBy('intSMSZugaengeID');
         if ($q !== '') {
             $query->where(function($x) use ($q) {
-                $x->where('strSMSAccountNummer','like','%'.$q.'%')->orWhere('strBemerkung','like','%'.$q.'%')->orWhere('strGWCorporateName','like','%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strSMSAccountNummer', '%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strBemerkung', '%'.$q.'%', 'or');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strGWCorporateName', '%'.$q.'%', 'or');
                 if (ctype_digit($q)) $x->orWhere('intSMSZugaengeID',(int)$q)->orWhere('intKundenNr',(int)$q);
             });
         }

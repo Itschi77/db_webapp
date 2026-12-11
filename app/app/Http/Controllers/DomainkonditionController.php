@@ -15,7 +15,7 @@ class DomainkonditionController extends Controller
     {
         $q=trim((string)$request->query('q',''));
         $query=DB::connection('sqlsrv_domains')->table('tblDomainKonditionen')->orderBy('strKonditionsName');
-        if($q!=='') $query->where(function($x) use($q){$x->where('strKonditionsName','like','%'.$q.'%'); if(ctype_digit($q)) $x->orWhere('intID',(int)$q);});
+        if($q!=='') $query->where(function($x) use($q){\App\Support\CaseInsensitiveSearch::whereLike($x,'strKonditionsName','%'.$q.'%'); if(ctype_digit($q)) $x->orWhere('intID',(int)$q);});
         $konditionen=$query->get();
         return view(session('frontend_mode','classic').'.domainkonditionen.index',compact('konditionen','q'));
     }

@@ -96,6 +96,6 @@ class DialinController extends Controller
 
     private function applySearch($query,string $q): void
     {
-        if($q==='')return;$query->where(function($x)use($q){$like='%'.$q.'%';$x->where('strLogin','like',$like)->orWhere('strrechnungsinfo','like',$like)->orWhere('strIP','like',$like);if(ctype_digit($q))$x->orWhere('intID',(int)$q);});
+        if($q==='')return;$query->where(function($x)use($q){$like='%'.$q.'%';\App\Support\CaseInsensitiveSearch::whereLike($x,'strLogin',$like);\App\Support\CaseInsensitiveSearch::whereLike($x,'strrechnungsinfo',$like,'or');\App\Support\CaseInsensitiveSearch::whereLike($x,'strIP',$like,'or');if(ctype_digit($q))$x->orWhere('intID',(int)$q);});
     }
 }

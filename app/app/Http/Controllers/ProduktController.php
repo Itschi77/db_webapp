@@ -14,8 +14,8 @@ class ProduktController extends Controller
         $query = DB::connection('sqlsrv_accountings')->table('tblProdukt')->orderByDesc('intID');
         if ($q !== '') {
             $query->where(function ($x) use ($q) {
-                $x->where('strKuerzel', 'like', '%'.$q.'%')
-                  ->orWhere('strBeschreibung', 'like', '%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strKuerzel', '%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strBeschreibung', '%'.$q.'%', 'or');
                 if (ctype_digit($q)) $x->orWhere('intID', (int)$q);
             });
         }

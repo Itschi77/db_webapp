@@ -33,9 +33,9 @@ class AnbindungController extends Controller
         $fieldFilter = $this->fieldFilter($request);
         if ($fieldFilter) $this->applyFieldFilter($query,$fieldFilter);
         if ($q !== '') {
-            $customerIds = Kunde::query()->where('strName','like','%'.$q.'%')->limit(500)->pluck('intID')->all();
+            $customerIds = \App\Support\CaseInsensitiveSearch::whereLike(Kunde::query(),'strName','%'.$q.'%')->limit(500)->pluck('intID')->all();
             $query->where(function($x) use($q,$customerIds) {
-                $x->where('an.strKopieRechnungsinfo','like','%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x,'an.strKopieRechnungsinfo','%'.$q.'%');
                 if (ctype_digit($q)) {
                     $n=(int)$q;
                     $x->orWhere('an.intID',$n)->orWhere('an.intAnbindungReferenz',$n)->orWhere('an.intAuftragsPos',$n)->orWhere('ap.intAufNr',$n)->orWhere('a.intKID',$n);
@@ -221,7 +221,7 @@ class AnbindungController extends Controller
         $field=$filter['field']; $op=$filter['op']; $value=$filter['value'];
         if($field==='technical') { $this->applyTechnicalFilter($query,$op,$value); return; }
         if($field==='customer_name') {
-            $ids=Kunde::query()->where('strName','like',$this->likeValue($op,$value))->limit(5000)->pluck('intID')->all();
+            $ids=\App\Support\CaseInsensitiveSearch::whereLike(Kunde::query(),'strName',$this->likeValue($op,$value))->limit(5000)->pluck('intID')->all();
             if(str_starts_with($op,'not_')) {
                 if($ids) $query->whereNotIn('a.intKID',$ids);
             } else {
@@ -234,11 +234,12 @@ class AnbindungController extends Controller
             'customer_id'=>'a.intKID','order_id'=>'ap.intAufNr','position_id'=>'an.intAuftragsPos',
         };
         $wrapped=DB::connection('sqlsrv_accountings')->getQueryGrammar()->wrap($column);
-        $expr="CAST($wrapped AS VARCHAR(4000))";
-        if($op==='equals') {$query->whereRaw("$expr = ?",[$value]); return;}
-        if($op==='not_equals') {$query->whereRaw("COALESCE($expr,'') <> ?",[$value]); return;}
+        $expr="LOWER(CAST($wrapped AS VARCHAR(4000)))";
+        $valueLower=mb_strtolower($value);
+        if($op==='equals') {$query->whereRaw("$expr = ?",[$valueLower]); return;}
+        if($op==='not_equals') {$query->whereRaw("COALESCE($expr,'') <> ?",[$valueLower]); return;}
         $not=str_starts_with($op,'not_');
-        $query->whereRaw("COALESCE($expr,'') ".($not?'NOT LIKE':'LIKE')." ?",[$this->likeValue($op,$value)]);
+        $query->whereRaw("COALESCE($expr,'') ".($not?'NOT LIKE':'LIKE')." ?",[mb_strtolower($this->likeValue($op,$value))]);
     }
 
     private function applyTechnicalFilter($query,string $op,string $value): void
@@ -263,10 +264,11 @@ class AnbindungController extends Controller
             $grammar=DB::connection('sqlsrv_accountings')->getQueryGrammar();
             foreach($columns as $i=>$column){
                 $wrapped=$grammar->wrap($column);
-                $sql="COALESCE(CAST($wrapped AS VARCHAR(4000)),'') $cmp ?";
-                if($i===0) $w->whereRaw($sql,[$value]);
-                elseif($not) $w->whereRaw($sql,[$value]);
-                else $w->orWhereRaw($sql,[$value]);
+                $sql="LOWER(COALESCE(CAST($wrapped AS VARCHAR(4000)),'')) $cmp ?";
+                $searchValue=mb_strtolower($value);
+                if($i===0) $w->whereRaw($sql,[$searchValue]);
+                elseif($not) $w->whereRaw($sql,[$searchValue]);
+                else $w->orWhereRaw($sql,[$searchValue]);
             }
         });
     }

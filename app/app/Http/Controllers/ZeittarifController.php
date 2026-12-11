@@ -12,7 +12,7 @@ class ZeittarifController extends Controller
         $q = trim((string) $request->query('q', ''));
         $query = DB::connection('sqlsrv_accountings')->table('tblZeittarife')->orderBy('strTarifname');
         if ($q !== '') {
-            $query->where('strTarifname','like','%'.$q.'%');
+            \App\Support\CaseInsensitiveSearch::whereLike($query, 'strTarifname', '%'.$q.'%');
             if (ctype_digit($q)) $query->orWhere('intID',(int)$q);
         }
         $tarife = $query->get();

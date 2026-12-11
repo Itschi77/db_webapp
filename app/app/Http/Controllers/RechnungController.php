@@ -29,7 +29,7 @@ class RechnungController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
             $query->where(function ($b) use ($q) {
-                $b->where('r.strKundenNameAufRechnung','like',"%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($b, 'r.strKundenNameAufRechnung', "%{$q}%");
                 if (ctype_digit($q)) {
                     $b->orWhere('r.intRechNr',(int)$q)->orWhere('r.intAufNr',(int)$q)->orWhere('a.intKID',(int)$q);
                 }

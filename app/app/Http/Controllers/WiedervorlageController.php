@@ -21,7 +21,7 @@ class WiedervorlageController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
             $query->where(function ($b) use ($q) {
-                $b->where('a.strBeschreibung','like',"%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($b,'a.strBeschreibung',"%{$q}%");
                 if (ctype_digit($q)) {
                     $b->orWhere('a.intAufNr',(int)$q)->orWhere('a.intKID',(int)$q);
                 }

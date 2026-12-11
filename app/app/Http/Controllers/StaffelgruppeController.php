@@ -13,7 +13,8 @@ class StaffelgruppeController extends Controller
         $query = DB::connection('sqlsrv_accountings')->table('tblStaffelgruppe')->orderBy('strBezeichnung');
         if ($q !== '') {
             $query->where(function($x) use ($q) {
-                $x->where('strBezeichnung','like','%'.$q.'%')->orWhere('strAbrechnungseinheit','like','%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strBezeichnung', '%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strAbrechnungseinheit', '%'.$q.'%', 'or');
                 if (ctype_digit($q)) $x->orWhere('intID',(int)$q);
             });
         }

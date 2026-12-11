@@ -143,8 +143,8 @@ class FakturierungController extends Controller
 
         if ($q !== '') {
             $query->where(function ($builder) use ($q) {
-                $builder->where('a.strBeschreibung', 'like', "%{$q}%")
-                    ->orWhere('ra.strName', 'like', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'a.strBeschreibung', "%{$q}%");
+                \App\Support\CaseInsensitiveSearch::whereLike($builder, 'ra.strName', "%{$q}%", 'or');
                 if (ctype_digit($q)) {
                     $builder->orWhere('a.intAufNr', (int) $q)->orWhere('a.intKID', (int) $q);
                 }

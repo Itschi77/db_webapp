@@ -13,7 +13,7 @@ class BandbreitenTarifController extends Controller
         $query = DB::connection('sqlsrv_accountings')->table('tblBandbreiteStaffel')->orderBy('strBezeichnung');
         if ($q !== '') {
             $query->where(function($x) use ($q) {
-                $x->where('strBezeichnung','like','%'.$q.'%');
+                \App\Support\CaseInsensitiveSearch::whereLike($x, 'strBezeichnung', '%'.$q.'%');
                 if (ctype_digit($q)) $x->orWhere('intID',(int)$q);
             });
         }

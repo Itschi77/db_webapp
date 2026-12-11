@@ -22,7 +22,7 @@ class DomainOrderAssignmentController extends Controller
         $dq=DB::connection('sqlsrv_domains')->table('tblDomains')
             ->select('intID','strDomainname','datRegistriertAm','UMSTELLUNGintKundenID')
             ->whereNotNull('UMSTELLUNGintKundenID');
-        if($domainFilter!=='') $dq->where('strDomainname','like','%'.$domainFilter.'%');
+        if($domainFilter!=='') \App\Support\CaseInsensitiveSearch::whereLike($dq,'strDomainname','%'.$domainFilter.'%');
         if($customerFilter!=='' && ctype_digit($customerFilter)) $dq->where('UMSTELLUNGintKundenID',(int)$customerFilter);
         $domains=$dq->orderBy('strDomainname')->get();
         if($linkedIds){ $linked=array_fill_keys($linkedIds,true); $domains=$domains->reject(fn($d)=>isset($linked[(int)$d->intID]))->values(); }

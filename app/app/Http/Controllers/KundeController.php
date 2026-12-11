@@ -21,17 +21,14 @@ class KundeController extends Controller
         if ($request->filled('q')) {
             $q = trim($request->q);
 
-            $needle = '%'.mb_strtolower($q).'%';
-            $grammar = $query->getQuery()->getGrammar();
-            $query->where(function ($builder) use ($q, $needle, $grammar) {
-                $textColumns = ['strName', 'strOrt', 'strPLZ', 'strEmail', 'strTelefon', 'strKuerzel'];
-                foreach ($textColumns as $index => $column) {
-                    $sql = 'LOWER('.$grammar->wrap($column).') LIKE ?';
-                    if ($index === 0) {
-                        $builder->whereRaw($sql, [$needle]);
-                    } else {
-                        $builder->orWhereRaw($sql, [$needle]);
-                    }
+            $query->where(function ($builder) use ($q) {
+                foreach (['strName', 'strOrt', 'strPLZ', 'strEmail', 'strTelefon', 'strKuerzel'] as $index => $column) {
+                    \App\Support\CaseInsensitiveSearch::whereLike(
+                        $builder,
+                        $column,
+                        '%'.$q.'%',
+                        $index === 0 ? 'and' : 'or'
+                    );
                 }
 
                 if (ctype_digit($q)) {
