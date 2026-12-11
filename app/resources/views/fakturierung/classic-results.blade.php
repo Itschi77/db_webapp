@@ -89,7 +89,9 @@
 <div style="margin-top:12px;padding:10px;border:1px solid #bbb;background:#f8f8f8">
 <strong>Wenn das Layout nicht passt:</strong>
 <div class="small muted" style="margin:5px 0 9px">Word-Datei öffnen, Layout korrigieren und in Word als PDF speichern. Die PDF anschließend hier auswählen; einen Rechnungsordner musst du nicht selbst wählen. JANUS ordnet die Datei diesem Auftrag zu und legt sie beim endgültigen Abschluss automatisch unter der richtigen Rechnungsnummer in der zentralen Rechnungsablage ab. Die heruntergeladene Word-Arbeitsdatei kann danach ohne weiteres Speichern geschlossen werden.</div>
-@php($manualPdf = session('invoice_manual_pdf.'.(int)$selected->intAufNr))
+@php
+    $manualPdf = session('invoice_manual_pdf.'.(int) $selected->intAufNr);
+@endphp
 @if($manualPdf)
 <div class="notice"><strong>Korrigierte PDF aktiv:</strong> {{ $manualPdf['original_name'] ?? 'manuell hochgeladen' }} · vorgesehen für Rechnungsnummer {{ $manualPdf['expected_invoice_number'] ?? '–' }}</div>
 <form method="post" action="{{ route('fakturierung.corrected-pdf.clear') }}" class="row">@csrf @method('DELETE')
